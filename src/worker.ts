@@ -69,7 +69,23 @@ function stationPoint(n: Network, id: number): UiPoint {
   return { name: s.name, lat: s.lat, lon: s.lon };
 }
 
+// OSM relation names are not always what riders call the line (through services, English names).
+const LINE_NAME_RULES: Array<[RegExp, string]> = [
+  [/^京浜電鉄/, "京急・浅草線直通"],
+  [/^エアポート快特/, "京急エアポート快特"],
+  [/^京急(空港線|逗子線)[•・]/, "京急線"],
+  [/^京急本線・久里浜線/, "京急本線"],
+  [/^東京地下鉄-(.+)$/, "$1"],
+  [/^(Sotetsu|相鉄 )/, "相鉄線"],
+  [/^Stopping service/, "小田急線"],
+];
+
 function shortLine(name: string): string {
+  for (const [re, label] of LINE_NAME_RULES) if (re.test(name)) return name.replace(re, label).split(/[ (（:：]/)[0];
+  const through = name.match(/^東京地下鉄の直通運転 - (.+)$/);
+  if (through) return through[1].split(/[ (（]/)[0];
+  const keisei = name.match(/^京成電鉄 (\S+)/);
+  if (keisei) return keisei[1];
   return name.split(/[ (（:：]/)[0] || name;
 }
 

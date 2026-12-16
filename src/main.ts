@@ -35,7 +35,7 @@ interface Settings {
   showTransfers: boolean;
   showEfficiency: boolean;
   sort: "efficiency" | "steps" | "fare";
-  showLines: boolean;
+  showLineColors: boolean;
   shareOps: Record<Operator, boolean>;
 }
 
@@ -50,7 +50,7 @@ const DEFAULTS: Settings = {
   showTransfers: false,
   showEfficiency: true,
   sort: "efficiency",
-  showLines: true,
+  showLineColors: false,
   shareOps: { hello: true, docomo: true },
 };
 
@@ -274,8 +274,24 @@ map.on("load", () => {
       map.setLayoutProperty(layer.id, "text-field", ["coalesce", ["get", "name:ja"], ["get", "name:nonlatin"], ["get", "name"]]);
     }
   }
+  // The base map draws railways in very light grey; make the real track geometry stand out like Google Maps does.
+  for (const id of ["railway", "railway_transit", "railway_service"]) {
+    if (!map.getLayer(id)) continue;
+    map.setPaintProperty(id, "line-color", "#8b929c");
+    map.setPaintProperty(id, "line-width", ["interpolate", ["linear"], ["zoom"], 10, 1, 13, 1.8, 16, 3]);
+  }
+  // Show rails from a wider zoom, and subways too (the style hides tunnels), in a lighter grey like Google Maps.
+  if (map.getLayer("railway")) map.setLayerZoomRange("railway", 9, 24);
+  if (map.getLayer("railway_transit")) {
+    map.setLayerZoomRange("railway_transit", 11, 24);
+    map.setFilter("railway_transit", ["all", ["match", ["geometry-type"], ["LineString", "MultiLineString"], true, false], ["==", ["get", "class"], "transit"]]);
+    map.setPaintProperty("railway_transit", "line-color", ["match", ["get", "brunnel"], "tunnel", "#b4bac2", "#8b929c"]);
+  }
+  for (const id of ["railway_dashline", "railway_transit_dashline", "railway_service_dashline"]) {
+    if (map.getLayer(id)) map.setLayoutProperty(id, "visibility", "none");
+  }
   map.addSource("transit", { type: "geojson", data: EMPTY });
-  map.addLayer({ id: "transit-lines", type: "line", source: "transit", layout: { "line-cap": "round", "line-join": "round", visibility: settings.showLines ? "visible" : "none" }, paint: { "line-color": ["get", "color"], "line-width": ["interpolate", ["linear"], ["zoom"], 9, 0.8, 12, 2, 15, 4], "line-opacity": 0.6 } });
+  map.addLayer({ id: "transit-lines", type: "line", source: "transit", layout: { "line-cap": "round", "line-join": "round", visibility: settings.showLineColors ? "visible" : "none" }, paint: { "line-color": ["get", "color"], "line-width": ["interpolate", ["linear"], ["zoom"], 9, 0.8, 12, 2, 15, 4], "line-opacity": 0.6 } });
   map.addSource("route", { type: "geojson", data: EMPTY });
   map.addSource("stops", { type: "geojson", data: EMPTY });
   map.addSource("ports", { type: "geojson", data: EMPTY });
@@ -697,6 +713,9 @@ function optionCard(o: UiOption, kind: "pick" | "base" | "other"): HTMLElement {
   );
   const stats = h("div", { class: "stats" });
   if (kind === "base") {
+    const a = chosen.from!;
+    const z = chosen.to!;
+    card.append(h("div", { class: "base-link" }, linkButton(`Googleマップで開く（${hhmm(dep)}発）`, gmapsTransitAt(a, z, dep))));
     stats.append(
       h("span", { class: "stat" }, `¥${num(o.fare)}`),
       h("span", { class: "stat" }, `乗換${Math.max(0, o.rides - 1)}回`),
@@ -734,15 +753,19 @@ function optionCard(o: UiOption, kind: "pick" | "base" | "other"): HTMLElement {
 
 const OPERATOR: Record<Operator, { label: string; color: string; fare: string }> = {
   hello: { label: "HELLO CYCLING", color: "#f5b400", fare: "料金の目安: 東京で最初の30分160円から（地域で違う）" },
-  docomo: { label: "ドコモ・バイクシェア（NOLL）", color: "#e60033", fare: "料金は改定中なので、アプリで確かめてください" },
+  docomo: { label: "ドコモ（NOLL）", color: "#e60033", fare: "料金は改定中なので、アプリで確かめてください" },
 };
 
 function portRow(p: NearPort, need: "bikes" | "docks"): HTMLElement {
   return h("div", { class: "port" },
-    h("div", { class: "port-text" }, h("strong", {}, p.name), h("span", {}, `${need === "bikes" ? "借りる" : "返す"}・徒歩${fmtDur((p.m * 1.3) / walkMpm())}`)),
-    h("span", { class: "port-count" }, need === "bikes" ? `${p.bikes}台` : `空き${p.docks}`),
+    h("div", { class: "port-text" }, h("strong", {}, p.name), h("span", {}, `徒歩${fmtDur((p.m * 1.3) / walkMpm())}`)),
+    h("span", { class: "port-count" }, need === "bikes" ? `${p.bikes}台あり` : `${p.docks}台分空き`),
     linkButton("アプリ", p.link),
   );
+}
+
+function step(n: string, label: string, cls: string): HTMLElement {
+  return h("div", { class: `step ${cls}` }, h("span", { class: "step-no" }, n), h("span", {}, label));
 }
 
 function operatorBlock(op: Operator, near: { from: NearPort[]; to: NearPort[] }): HTMLElement {
@@ -760,10 +783,12 @@ function operatorBlock(op: Operator, near: { from: NearPort[]; to: NearPort[] })
   const z = near.to[0];
   const rideMin = (Math.hypot((a.lat - z.lat) * 111000, (a.lon - z.lon) * 91000) * 1.3) / 250;
   const walkMin = ((a.m + z.m) * 1.3) / walkMpm();
-  head.append(h("span", { class: "op-total" }, `約${fmtDur(rideMin + walkMin)}`));
+  head.append(h("span", { class: "op-total" }, `合計 約${fmtDur(rideMin + walkMin)}`));
   box.append(
+    step("1", "出発地の近くで借りる", "rent"),
     ...near.from.map((p) => portRow(p, "bikes")),
-    h("div", { class: "op-ride" }, icon("bike"), ` 自転車で約${fmtDur(rideMin)}`),
+    step("2", `自転車で約${fmtDur(rideMin)}`, "ride"),
+    step("3", "目的地の近くで返す", "ret"),
     ...near.to.map((p) => portRow(p, "docks")),
     h("p", { class: "fine" }, info.fare),
   );
@@ -890,9 +915,9 @@ function toggle(label: string, key: keyof Settings, hint?: string): HTMLElement 
 }
 
 function lineToggle(): HTMLElement {
-  const el = toggle("路線を色で表示", "showLines");
+  const el = toggle("路線を色で表示（簡易）", "showLineColors", "駅と駅を直線で結んだ、おおよその路線図");
   el.querySelector("input")!.addEventListener("change", () => {
-    if (mapReady) map.setLayoutProperty("transit-lines", "visibility", settings.showLines ? "visible" : "none");
+    if (mapReady) map.setLayoutProperty("transit-lines", "visibility", settings.showLineColors ? "visible" : "none");
   });
   return el;
 }

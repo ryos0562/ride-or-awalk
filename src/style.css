@@ -194,3 +194,10 @@ button.link-btn:disabled { opacity: 0.5; }
 .op-ride { display: flex; align-items: center; gap: 4px; font-size: 0.82rem; font-weight: 700; color: var(--ink-2); padding: 4px 0 4px 2px; }
 .op-ride .ic { width: 18px; height: 18px; }
 .sg-hint { display: block !important; font-size: 0.82rem; color: var(--muted); line-height: 1.5; cursor: default !important; }
+.base-link { margin-top: 8px; }
+.op-total { white-space: nowrap; }
+.step { display: flex; align-items: center; gap: 8px; margin: 10px 0 2px; font-size: 0.82rem; font-weight: 700; color: var(--ink); }
+.step-no { display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; font-size: 0.75rem; color: #fff; background: var(--ink-2); flex: none; }
+.step.rent .step-no { background: #137333; }
+.step.ride .step-no { background: #5f6368; }
+.step.ret .step-no { background: #1a73e8; }

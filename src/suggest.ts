@@ -43,22 +43,26 @@ async function photon(q: string, signal: AbortSignal): Promise<Suggestion[]> {
 async function gsiAddress(q: string, signal: AbortSignal): Promise<Suggestion[]> {
   const url = `https://msearch.gsi.go.jp/address-search/AddressSearch?q=${encodeURIComponent(q)}`;
   const d: Array<{ geometry: { coordinates: [number, number] }; properties: { title: string } }> = await (await fetch(url, { signal })).json();
-  return d.slice(0, 3).map((f): Suggestion => ({ kind: "address", name: f.properties.title, sub: "住所", lat: f.geometry.coordinates[1], lon: f.geometry.coordinates[0] }));
+  return d
+    .filter((f) => /^(東京都|神奈川県|埼玉県|千葉県)/.test(f.properties.title))
+    .slice(0, 3)
+    .map((f): Suggestion => ({ kind: "address", name: f.properties.title, sub: "住所", lat: f.geometry.coordinates[1], lon: f.geometry.coordinates[0] }));
 }
 
-const looksLikeAddress = (q: string) => /[都道府県市区町村]|丁目|番地|\d/.test(q);
+// Addresses: a prefecture or ward/city name, a chome, or a block number. (Not 町/村 alone: 田町, 野村...)
+const looksLikeAddress = (q: string) => /^(東京都|神奈川県|埼玉県|千葉県)|[区市]|丁目|番地|\d/.test(q);
 
 export async function remoteSuggestions(q: string, signal: AbortSignal): Promise<Suggestion[]> {
   const t = q.trim();
   if (t.length < 2) return [];
   const tasks: Array<Promise<Suggestion[]>> = [photon(t, signal).catch(() => [])];
-  if (looksLikeAddress(t)) tasks.unshift(gsiAddress(t, signal).catch(() => []));
+  if (looksLikeAddress(t)) tasks.push(gsiAddress(t, signal).catch(() => [])); // after buildings
   const lists = await Promise.all(tasks);
-  const seen = new Set<string>();
-  return lists.flat().filter((s) => {
-    const k = `${s.name}|${s.lat.toFixed(4)}|${s.lon.toFixed(4)}`;
-    if (seen.has(k)) return false;
-    seen.add(k);
-    return true;
-  });
+  // Same name within ~300 m (e.g. a tower and the bike port named after it) is one place.
+  const kept: Suggestion[] = [];
+  for (const s of lists.flat()) {
+    if (kept.some((k) => k.name === s.name && Math.abs(k.lat - s.lat) < 0.003 && Math.abs(k.lon - s.lon) < 0.003)) continue;
+    kept.push(s);
+  }
+  return kept;
 }
