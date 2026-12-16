@@ -11,12 +11,11 @@
     "network": "python tools/build_network.py"
   },
   "devDependencies": {
-    "@types/leaflet": "^1.9.23",
     "playwright-core": "^1.66.0",
     "typescript": "^7.0.2",
     "vite": "^8.4.4"
   },
   "dependencies": {
-    "leaflet": "^1.9.4"
+    "maplibre-gl": "^6.22.0"
   }
 }

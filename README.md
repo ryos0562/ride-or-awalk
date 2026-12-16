@@ -11,7 +11,7 @@
 ## データ
 
 - 駅と路線: `data/network.json` は OpenStreetMap のデータから作りました（`tools/build_network.py`）。© OpenStreetMap contributors。このファイルは [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/) で提供します
-- 地図: [国土地理院](https://maps.gsi.go.jp/development/ichiran.html)（地理院タイル）
+- 地図: [OpenFreeMap](https://openfreemap.org/) © OpenMapTiles、Data from OpenStreetMap（表示は MapLibre GL JS）
 
 ## 開発
 

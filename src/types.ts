@@ -6,8 +6,8 @@ import type { RankOptions } from "./engine/rank.ts";
 export interface UiPoint { name: string; lat: number; lon: number }
 
 export type UiLeg =
-  | { kind: "walk"; min: number; m: number; from: UiPoint; to: UiPoint }
-  | { kind: "ride"; line: string; colour: string | null; from: UiPoint; to: UiPoint; stops: UiPoint[]; waitMin: number; rideMin: number };
+  | { kind: "walk"; min: number; m: number; from: UiPoint; to: UiPoint; fromOrigin: boolean }
+  | { kind: "ride"; line: string; colour: string; from: UiPoint; to: UiPoint; stops: UiPoint[]; waitMin: number; rideMin: number };
 
 export interface UiOption {
   totalMin: number;
@@ -35,6 +35,8 @@ export interface UiResult {
   all: UiOption[];
   walkAll: UiOption | null;
   target: { steps: number; reached: boolean; baselineReaches: boolean; maxSteps: number } | null;
+  /** the whole trip without trains: road distance (rough), walking and cycling minutes */
+  direct: { m: number; walkMin: number; bikeMin: number };
 }
 
 export type ToWorker = {
