@@ -131,12 +131,18 @@ function linePill(line: string, colour: string): HTMLElement {
   return pill;
 }
 
-// Google Maps: stations are passed by name ("板橋駅") so Google shows the station, other points by
-// coordinates, and a missing origin makes Google Maps start from the current location.
-type Place = UiPoint & { isStation?: boolean };
+// Google Maps: stations are passed by name ("板橋駅"), addresses and buildings picked from the suggestions by
+// their text (coordinates would make Google show the nearest shop's name instead), and private points
+// (saved places, map picks, current location) by coordinates. A missing origin starts from the current location.
+type Place = UiPoint & { isStation?: boolean; query?: string };
 const stationQuery = (name: string) => (name.endsWith("駅") ? name : `${name}駅`);
+function gmText(p: Place): string {
+  if (p.isStation) return stationQuery(p.name);
+  if (p.query) return p.query;
+  return `${p.lat},${p.lon}`;
+}
 function gmEnd(p: Place): string {
-  return p.isStation ? encodeURIComponent(stationQuery(p.name)) : `${p.lat},${p.lon}`;
+  return encodeURIComponent(gmText(p));
 }
 function gmaps(a: Place | null, b: Place, mode: "walking" | "transit" | "bicycling"): string {
   const origin = a ? `&origin=${gmEnd(a)}` : "";
@@ -147,7 +153,7 @@ const st = (p: UiPoint): Place => ({ ...p, isStation: true });
  *  the web URL form (data=...!8j<local time as epoch seconds>...!3e3). Not documented; may be ignored by the app. */
 function gmapsTransitAt(a: Place, b: Place, when: Date): string {
   const ts = Math.floor(Date.UTC(when.getFullYear(), when.getMonth(), when.getDate(), when.getHours(), when.getMinutes()) / 1000);
-  const part = (p: Place) => encodeURIComponent(p.isStation ? stationQuery(p.name) : `${p.lat},${p.lon}`);
+  const part = (p: Place) => encodeURIComponent(gmText(p));
   return `https://www.google.com/maps/dir/${part(a)}/${part(b)}/data=!4m6!4m5!2m3!6e0!7e2!8j${ts}!3e3`;
 }
 
@@ -430,7 +436,11 @@ function choose(s: Suggestion) {
   suggestBox.hidden = true;
   suggestFor = null;
   if (s.kind === "here") useCurrentLocation(which);
-  else setPoint(which, { name: s.name, lat: s.lat, lon: s.lon, isStation: s.kind === "station" });
+  else {
+    // What Google Maps should search for: the address itself, or the building name with its area.
+    const query = s.kind === "address" ? s.name : s.kind === "spot" ? `${s.name} ${s.sub ?? ""}`.trim() : undefined;
+    setPoint(which, { name: s.name, lat: s.lat, lon: s.lon, isStation: s.kind === "station", query });
+  }
   if (which === "from" && !chosen.to) inputs.to.focus();
   else (document.activeElement as HTMLElement | null)?.blur();
 }
