@@ -184,7 +184,7 @@ $("#app").append(
             h("input", { id: "to", placeholder: "目的地", autocomplete: "off", enterkeyhint: "search", role: "combobox", "aria-autocomplete": "list" }),
           ),
         ),
-        h("button", { id: "swap", type: "button", class: "icon-btn small", title: "出発と到着を入れ替える", "aria-label": "入れ替え" }),
+        h("button", { id: "swap", type: "button", class: "icon-btn small", title: "出発地と目的地を入れ替える", "aria-label": "入れ替え" }),
       ),
       h("ul", { id: "suggest", class: "suggest", role: "listbox", hidden: "" }),
       h("div", { class: "conds" },
@@ -230,10 +230,15 @@ function sheetHeight(state: SheetState): string {
   if (state === "peek") return "120px";
   const topBottom = document.querySelector("#top")?.getBoundingClientRect().bottom ?? 90;
   const max = Math.max(200, window.innerHeight - topBottom - 12); // keep the search bar visible
+  if (!lastResult) {
+    // Before a search there is only a short note: open just enough to read it.
+    const content = (document.querySelector("#results") as HTMLElement | null)?.scrollHeight ?? 0;
+    return `${Math.min(Math.max(content + 44, 120), window.innerHeight * 0.52, max)}px`;
+  }
   return `${Math.min(state === "half" ? window.innerHeight * 0.52 : max, max)}px`;
 }
 function setSheet(state: SheetState) {
-  if (!lastResult) state = "peek"; // nothing to show yet
+  if (!lastResult && state === "full") state = "half"; // nothing more to show yet
   sheet.dataset.state = state;
   document.documentElement.style.setProperty("--sheet-h", sheetHeight(state));
   if (state !== "peek" && lastResult && !$("#search-panel").hidden) collapseSearch();
@@ -242,7 +247,11 @@ const handle = $("#handle");
 let dragY: number | null = null;
 handle.addEventListener("pointerdown", (e) => {
   dragY = e.clientY;
-  handle.setPointerCapture(e.pointerId);
+  try {
+    handle.setPointerCapture(e.pointerId);
+  } catch {
+    /* the pointer may already be gone (very quick taps); the tap still works without capture */
+  }
 });
 handle.addEventListener("pointerup", (e) => {
   if (dragY === null) return;
@@ -394,13 +403,13 @@ function resolveTyped(which: "from" | "to"): Place | null {
 }
 
 function useCurrentLocation(which: "from" | "to") {
-  if (!navigator.geolocation) return alert("この端末では現在地を使えません。");
+  if (!navigator.geolocation) return alert("この端末では現在地を取得できません。");
   navigator.geolocation.getCurrentPosition(
     (pos) => {
       setPoint(which, { name: "現在地", lat: pos.coords.latitude, lon: pos.coords.longitude, isStation: false });
       map.flyTo({ center: [pos.coords.longitude, pos.coords.latitude], zoom: 15 });
     },
-    () => alert("現在地を取得できませんでした。位置情報の許可を確かめてください。"),
+    () => alert("現在地を取得できませんでした。位置情報の設定を確認してください。"),
     { enableHighAccuracy: true, timeout: 10000 },
   );
 }
@@ -461,7 +470,7 @@ function updateSuggest(which: "from" | "to") {
     suggestItems = suggestItems.concat(extra);
     renderSuggest();
     if (suggestItems.length === 0) {
-      suggestBox.replaceChildren(h("li", { class: "sg-hint" }, "見つかりませんでした。建物名は載っていないことがあります。住所で入れるか、地図を長押しして選んでください。よく行く場所は登録しておくと便利です。"));
+      suggestBox.replaceChildren(h("li", { class: "sg-hint" }, "見つかりませんでした。住所で検索するか、地図を長押しして指定してください。"));
       suggestBox.hidden = false;
     }
   }, 400);
@@ -511,13 +520,13 @@ function showPlacePopup(lngLat: maplibregl.LngLat) {
     popup.remove();
     openPopup = null;
   };
-  const bFrom = h("button", { type: "button" }, "ここを出発に");
-  const bTo = h("button", { type: "button" }, "ここを到着に");
-  const bSave = h("button", { type: "button", class: "ghost" }, "この場所を登録");
-  bFrom.onclick = () => { setPoint("from", { name: "地図で選んだ地点（出発）", ...pt }); close(); expandSearch(); };
-  bTo.onclick = () => { setPoint("to", { name: "地図で選んだ地点（到着）", ...pt }); close(); expandSearch(); };
+  const bFrom = h("button", { type: "button" }, "出発地にする");
+  const bTo = h("button", { type: "button" }, "目的地にする");
+  const bSave = h("button", { type: "button", class: "ghost" }, "登録する");
+  bFrom.onclick = () => { setPoint("from", { name: "地図で指定した地点", ...pt }); close(); expandSearch(); };
+  bTo.onclick = () => { setPoint("to", { name: "地図で指定した地点", ...pt }); close(); expandSearch(); };
   bSave.onclick = () => {
-    const name = prompt("登録する名前（例: 自宅、職場）")?.trim();
+    const name = prompt("登録名（例: 自宅、職場）")?.trim();
     if (!name) return;
     places = places.filter((p) => p.name !== name).concat({ name, ...pt });
     savePlaces();
@@ -644,7 +653,7 @@ const worker = new Worker(new URL("./worker.ts", import.meta.url), { type: "modu
 let seq = 0;
 let lastResult: UiResult | null = null;
 const results = $("#results");
-results.append(h("p", { class: "hint" }, "駅と路線のデータを読み込んでいます…"));
+results.append(h("p", { class: "hint" }, "読み込み中…"));
 
 worker.onmessage = (e: MessageEvent<FromWorker>) => {
   const m = e.data;
@@ -652,12 +661,12 @@ worker.onmessage = (e: MessageEvent<FromWorker>) => {
     stations = m.stations;
     for (const s of stations) stationByName.set(s.name, s);
     results.replaceChildren(
-      h("p", { class: "hint" }, "出発地と目的地を入れて「検索」。駅名のほか、建物名や住所でも探せます。地図を長押しすると、その場所を出発・到着にしたり、自宅などとして登録したりできます。地図をタップすると、上と下の板が小さくなります。"),
+      h("p", { class: "hint" }, "駅名・住所・建物名で検索できます。地図を長押しすると、その場所を出発地・目的地にしたり、登録したりできます。"),
     );
     return;
   }
   if (m.type === "error") {
-    results.replaceChildren(h("div", { class: "notice error" }, `計算でエラーが出ました: ${m.message}`));
+    results.replaceChildren(h("div", { class: "notice error" }, `うまく検索できませんでした（${m.message}）`));
     return;
   }
   if (m.id !== seq) return; // an older search
@@ -669,13 +678,13 @@ $("#go").addEventListener("click", () => {
   chosen.from ??= resolveTyped("from");
   chosen.to ??= resolveTyped("to");
   if (!chosen.from || !chosen.to) {
-    alert("出発地と目的地を、候補から選んでください（駅名・建物名・住所・登録した場所）。地図を長押しして決めることもできます。");
+    alert("出発地と目的地を候補から選んでください。地図の長押しでも指定できます。");
     return;
   }
   const dep = departure();
-  if (!dep) return alert("出発の日時を確かめてください。");
+  if (!dep) return alert("出発日時を確認してください。");
   const dl = deadlineMin(dep);
-  if (dl === "invalid") return alert("到着の期限を確かめてください。");
+  if (dl === "invalid") return alert("到着期限を確認してください。");
   const target = Number($<HTMLInputElement>("#target").value) || 0;
   lastDeparture = dep;
   drawEndpoint("from");
@@ -684,7 +693,7 @@ $("#go").addEventListener("click", () => {
   collapseSearch();
   sheet.dataset.state = "half";
   document.documentElement.style.setProperty("--sheet-h", sheetHeight("half"));
-  results.replaceChildren(h("p", { class: "hint" }, "探しています…"));
+  results.replaceChildren(h("p", { class: "hint" }, "検索中…"));
   const msg: ToWorker = {
     type: "search",
     id: ++seq,
@@ -765,7 +774,6 @@ function optionCard(o: UiOption, kind: "pick" | "base" | "other"): HTMLElement {
   const dep = lastDeparture;
   const card = h("article", { class: `card opt ${kind}`, tabindex: "0" });
   const tags = h("div", { class: "tags" });
-  if (kind === "base") tags.append(h("span", { class: "tag base" }, "普通のルート"));
   for (const p of o.picks) tags.append(h("span", { class: `tag ${p}` }, PICK_LABEL[p] ?? p));
   if (tags.childElementCount) card.append(tags);
   card.append(
@@ -813,8 +821,8 @@ function optionCard(o: UiOption, kind: "pick" | "base" | "other"): HTMLElement {
 }
 
 const OPERATOR: Record<Operator, { label: string; color: string; fare: string }> = {
-  hello: { label: "HELLO CYCLING", color: "#f5b400", fare: "料金の目安: 東京で最初の30分160円から（地域で違う）" },
-  docomo: { label: "ドコモ（NOLL）", color: "#e60033", fare: "料金は改定中なので、アプリで確かめてください" },
+  hello: { label: "HELLO CYCLING", color: "#f5b400", fare: "料金目安: 東京は最初の30分160円〜（地域により異なります）" },
+  docomo: { label: "ドコモ（NOLL）", color: "#e60033", fare: "料金はアプリで確認してください" },
 };
 
 function portRow(p: NearPort, need: "bikes" | "docks"): HTMLElement {
@@ -836,8 +844,8 @@ function operatorBlock(op: Operator, near: { from: NearPort[]; to: NearPort[] })
   const head = h("div", { class: "op-head" }, dot, h("strong", {}, info.label));
   const box = h("div", { class: "op-block" }, head);
   if (near.from.length === 0 || near.to.length === 0) {
-    const why = near.from.length === 0 ? "出発地の近く（約600m以内）に借りられるポートがありません" : "目的地の近く（約600m以内）に返せるポートがありません";
-    box.append(h("p", { class: "fine" }, `この区間では使えません。${why}。`));
+    const why = near.from.length === 0 ? "出発地の近くに借りられるポートがありません" : "目的地の近くに返却できるポートがありません";
+    box.append(h("p", { class: "fine" }, `この区間では使えません（${why}）`));
     return box;
   }
   const a = near.from[0];
@@ -858,22 +866,22 @@ function operatorBlock(op: Operator, near: { from: NearPort[]; to: NearPort[] })
 
 function otherWays(r: UiResult): HTMLElement {
   const b = chosen.to!;
-  const box = h("section", { class: "card ways" }, h("h3", {}, "電車を使わない行き方"));
+  const box = h("section", { class: "card ways" }, h("h3", {}, "電車を使わずに行く"));
   const ops = (Object.keys(settings.shareOps) as Operator[]).filter((k) => settings.shareOps[k]);
   const shareArea = h("div", { class: "share-body" });
   const shareBtn = h("button", { type: "button", class: "link-btn" }, "近くのポートと空き台数を見る");
   shareBtn.addEventListener("click", async () => {
     shareBtn.disabled = true;
-    shareArea.replaceChildren(h("p", { class: "fine" }, "読み込んでいます…"));
+    shareArea.replaceChildren(h("p", { class: "fine" }, "読み込み中…"));
     try {
       const near = await nearPorts({ from: chosen.from!, to: chosen.to! }, ops);
-      shareArea.replaceChildren(...ops.map((op) => operatorBlock(op, near[op])), h("p", { class: "fine" }, "借りた会社のポートにしか返せません。台数は数分おきに変わります。"));
+      shareArea.replaceChildren(...ops.map((op) => operatorBlock(op, near[op])), h("p", { class: "fine" }, "自転車は借りた会社のポートに返却します。台数はリアルタイムで変わります。"));
       if (mapReady) {
         const feats = ops.flatMap((op) => [...near[op].from, ...near[op].to]).map((p): GeoJSON.Feature => ({ type: "Feature", properties: { color: OPERATOR[p.operator].color }, geometry: { type: "Point", coordinates: [p.lon, p.lat] } }));
         source("ports")?.setData({ type: "FeatureCollection", features: feats });
       }
     } catch {
-      shareArea.replaceChildren(h("p", { class: "fine" }, "シェアサイクルの情報を読み込めませんでした。時間をおいて試してください。"));
+      shareArea.replaceChildren(h("p", { class: "fine" }, "読み込めませんでした。しばらくしてから再度お試しください。"));
       shareBtn.disabled = false;
     }
   });
@@ -885,11 +893,11 @@ function otherWays(r: UiResult): HTMLElement {
     ),
     h("div", { class: "way" },
       icon("bike", "way-ic"),
-      h("div", { class: "way-text" }, h("strong", {}, `自転車 約${fmtDur(r.direct.bikeMin)}`), h("span", {}, "時速15kmの目安")),
+      h("div", { class: "way-text" }, h("strong", {}, `自転車 約${fmtDur(r.direct.bikeMin)}`), h("span", {}, "時速15kmで計算")),
       linkButton("Googleマップ", gmaps(null, b, "bicycling")),
     ),
     h("div", { class: "share" },
-      h("div", { class: "share-head" }, h("strong", {}, "シェアサイクル"), h("span", {}, ops.length ? ops.map((o) => OPERATOR[o].label).join("・") : "設定で選んでください")),
+      h("div", { class: "share-head" }, h("strong", {}, "シェアサイクル"), h("span", {}, ops.length ? ops.map((o) => OPERATOR[o].label).join("・") : "設定で選べます")),
       ops.length ? shareBtn : null,
       shareArea,
     ),
@@ -904,36 +912,38 @@ function render(r: UiResult) {
   const dep = lastDeparture;
   const hour = dep.getHours();
   if (hour >= 23 || hour < 5) {
-    out.push(h("div", { class: "notice warn" }, "目安モードは終電・始発を考えていません。夜遅くと朝早くは、「Googleマップ（電車）」で本当の時刻を確かめてください。"));
+    out.push(h("div", { class: "notice warn" }, "終電・始発は考慮していません。深夜・早朝はGoogleマップで時刻を確認してください。"));
   }
   if (r.target && r.baseline) {
     out.push(
       h("div", { class: `notice ${r.target.reached || r.target.baselineReaches ? "" : "warn"}` },
         r.target.reached
-          ? `あと${fmtSteps(r.target.steps)}に届く案を、早さ・安さ・コスパで出しています。`
+          ? `あと${fmtSteps(r.target.steps)}に届くルートを表示しています`
           : r.target.baselineReaches
-            ? `普通のルートで${fmtSteps(r.target.steps)}に届きます。`
-            : `${fmtSteps(r.target.steps)}に届く案はありませんでした（多くて約${fmtSteps(r.target.maxSteps)}）。期限か、設定の「歩く上限」を広げると見つかるかもしれません。`),
+            ? `普通のルートでも${fmtSteps(r.target.steps)}に届きます`
+            : `${fmtSteps(r.target.steps)}に届くルートはありません（最大 約${fmtSteps(r.target.maxSteps)}）。期限や設定の「歩く上限」を見直してみてください`),
     );
   }
   if (!r.baseline) {
-    out.push(h("div", { class: "notice" }, "電車を使うルートが見つかりませんでした。駅から遠すぎないか、期限が短すぎないかを確かめてください。"));
+    out.push(h("div", { class: "notice" }, "ルートが見つかりませんでした。出発地・目的地や期限を見直してみてください。"));
   } else {
-    out.push(h("h2", { class: "section-title" }, "遠まわり案"));
-    if (r.picks.length === 0) out.push(h("p", { class: "hint" }, "条件に合う遠まわりの案はありませんでした。"));
+    out.push(h("h2", { class: "section-title" }, "遠まわりルート"));
+    if (r.picks.length === 0) out.push(h("p", { class: "hint" }, "条件に合う遠まわりルートはありません。"));
     for (const o of r.picks) out.push(optionCard(o, "pick"));
-    out.push(h("h2", { class: "section-title" }, "比べる基準"), optionCard(r.baseline, "base"));
+    out.push(h("h2", { class: "section-title" }, "普通のルート"), optionCard(r.baseline, "base"));
   }
   out.push(otherWays(r));
   const shape = (o: UiOption) => JSON.stringify(o.legs.map((l) => (l.kind === "ride" ? l.from.name + l.to.name : "w")));
   const pickedKeys = new Set(r.picks.map(shape));
   const others = r.all.filter((o) => !pickedKeys.has(shape(o)));
   if (others.length) {
-    out.push(h("details", { class: "others" }, h("summary", {}, `ほかの案（${others.length}）`), ...others.map((o) => optionCard(o, "other"))));
+    out.push(h("details", { class: "others" }, h("summary", {}, `その他のルート（${others.length}）`), ...others.map((o) => optionCard(o, "other"))));
   }
-  out.push(h("p", { class: "fine" }, `目安モード: 時刻と運賃は駅の間の距離から出したおおよその値です。計算 ${(r.ms / 1000).toFixed(1)} 秒。`));
+  out.push(h("p", { class: "fine" }, `時刻・運賃は目安です（計算 ${(r.ms / 1000).toFixed(1)}秒）`));
   results.replaceChildren(...out);
   results.scrollTop = 0;
+  // The height was set while the search was running (before there were results): size it again.
+  document.documentElement.style.setProperty("--sheet-h", sheetHeight(sheet.dataset.state as SheetState));
   const first = r.picks[0] ?? r.baseline;
   if (first) drawRoute(first);
 }
@@ -1007,7 +1017,7 @@ function registerHere(): HTMLElement {
 }
 
 function backupButtons(): HTMLElement {
-  const exp = h("button", { type: "button", class: "text-btn" }, "書き出す（バックアップ）");
+  const exp = h("button", { type: "button", class: "text-btn" }, "バックアップ");
   exp.onclick = () => {
     const blob = new Blob([JSON.stringify({ app: "ride-or-awalk", version: 1, places, settings }, null, 1)], { type: "application/json" });
     const a = h("a", { href: URL.createObjectURL(blob), download: "ride-or-awalk-backup.json" });
@@ -1025,17 +1035,17 @@ function backupButtons(): HTMLElement {
       for (const p of valid) places = places.filter((x) => x.name !== p.name).concat({ name: p.name, lat: p.lat, lon: p.lon });
       savePlaces();
       renderSettings();
-      alert(`${valid.length}件の場所を読み込みました。`);
+      alert(`${valid.length}件の場所を復元しました`);
     } catch {
-      alert("読み込めませんでした。このアプリで書き出したファイルを選んでください。");
+      alert("復元できませんでした。バックアップしたファイルを選んでください。");
     }
   });
-  const imp = h("button", { type: "button", class: "text-btn" }, "読み込む");
+  const imp = h("button", { type: "button", class: "text-btn" }, "復元");
   imp.onclick = () => file.click();
   return h("div", { class: "backup" },
     h("div", { class: "backup-btns" }, exp, imp),
     file,
-    h("p", { class: "fine" }, "登録した場所と設定は、この端末のブラウザの中（localStorage）にだけあります。閲覧履歴やキャッシュを消しても残りますが、「Cookie とサイトデータ」を消すと消えます。シークレットモードでは、閉じると消えます。機種変更や念のために、書き出しておけます。"),
+    h("p", { class: "fine" }, "閲覧履歴やキャッシュを削除しても残りますが、「Cookieとサイトデータ」を削除すると消えます。シークレットモードでは保存されません。機種変更の前などにバックアップしておけます。"),
   );
 }
 
@@ -1043,7 +1053,7 @@ function backupButtons(): HTMLElement {
 function strideNote(): HTMLElement {
   const cm = Math.round(strideM() * 100);
   return h("p", { class: "fine" },
-    `歩数は「歩く時間 × 1分あたりの歩数」で出します（歩く時間は歩く速さから）。今の設定だと歩幅は約${cm}cm です。ふだんの歩幅（目安は身長×0.45）とずれているときは、歩く速さを合わせると歩数の目安が正確になります。`);
+    `歩数 = 歩く時間 × 1分あたりの歩数。今の設定だと歩幅は約${cm}cmです（目安は身長×0.45）。ずれている場合は歩く速さを調整してください。`);
 }
 
 function renderSettings() {
@@ -1060,7 +1070,7 @@ function renderSettings() {
         };
         return h("li", {}, h("span", {}, p.name), del);
       }))
-    : h("p", { class: "fine" }, "まだありません。地図を長押しして「この場所を登録」で足せます。");
+    : h("p", { class: "fine" }, "登録した場所はまだありません。地図を長押しして登録できます。");
   const reset = h("button", { type: "button", class: "text-btn" }, "設定を最初に戻す");
   reset.onclick = () => {
     settings = { ...DEFAULTS };
@@ -1072,42 +1082,42 @@ function renderSettings() {
       h("header", {}, h("h2", {}, "設定"), close),
       h("section", {},
         h("h3", {}, "歩き方"),
-        field("歩く速さ", selectInput("speed", Object.entries(SPEEDS).map(([k, v]) => [k, v.label])), "歩く時間の計算に使います"),
-        field("1分あたりの歩数", numberInput("cadence", 60, 180), "歩数の計算に使います。歩数計やヘルスコネクトで分かる人は自分の値を。分からなければ110のままで"),
+        field("歩く速さ", selectInput("speed", Object.entries(SPEEDS).map(([k, v]) => [k, v.label])), "所要時間の計算に使います"),
+        field("1分あたりの歩数", numberInput("cadence", 60, 180), "歩数の計算に使います。わからなければ110のままでOK"),
         strideNote(),
       ),
       h("section", {},
-        h("h3", {}, "絞り込みと並べ方"),
+        h("h3", {}, "表示する条件"),
         field("運賃の条件", selectInput("fareFilter", [["noHigher", "高くならない（安い・同等）"], ["cheaper", "安くなるものだけ"], ["any", "気にしない"]])),
-        field("ほかの案の並べ方", selectInput("sort", [["efficiency", "コスパ順"], ["steps", "歩数が多い順"], ["fare", "運賃が安い順"]])),
+        field("その他のルートの並び順", selectInput("sort", [["efficiency", "コスパ順"], ["steps", "歩数が多い順"], ["fare", "運賃が安い順"]])),
       ),
       h("section", {},
-        h("h3", {}, "結果に出すもの"),
-        toggle("運賃の差", "showFare"),
+        h("h3", {}, "表示する項目"),
+        toggle("運賃", "showFare"),
         toggle("乗り換えの回数", "showTransfers"),
-        toggle("コスパ", "showEfficiency", "普通のルートより1分遅れるごとに、何歩増えるか"),
+        toggle("コスパ", "showEfficiency", "1分遅れるごとに何歩増えるか"),
       ),
       h("section", {},
         h("h3", {}, "シェアサイクル"),
         shareToggle("HELLO CYCLING", "hello"),
         shareToggle("ドコモ・バイクシェア（NOLL）", "docomo"),
-        h("p", { class: "fine" }, "LUUP は扱いません。東京では50円＋1分25円で、たいてい電車より高くつくので、このアプリの目的（安く、歩いて移動する）に合わないためです。"),
+        h("p", { class: "fine" }, "LUUPは電車より割高になることが多いため、対象外にしています。"),
       ),
       h("details", { class: "advanced" },
-        h("summary", {}, "歩く上限（くわしい設定）"),
+        h("summary", {}, "詳細設定（歩く時間の上限）"),
         field("駅まで歩く上限（分）", numberInput("maxAccessMin", 5, 90)),
         field("駅から歩く上限（分）", numberInput("maxEgressMin", 5, 90)),
         field("途中で駅の間を歩く上限（分）", numberInput("maxTransferWalkMin", 0, 30)),
       ),
       h("section", {},
         h("h3", {}, "登録した場所"),
-        h("p", { class: "fine" }, "この端末のブラウザの中にだけ保存します。"),
+        h("p", { class: "fine" }, "この端末にのみ保存されます。"),
         placeList,
         registerHere(),
         backupButtons(),
       ),
       h("section", { class: "about" },
-        h("p", {}, "目安モード: 時刻と運賃は、駅の間の距離から出したおおよその値です。本当の時刻と運賃は、「Googleマップ」のボタンで確かめてください。"),
+        h("p", {}, "時刻・運賃は駅間の距離から計算した目安です。正確な時刻はGoogleマップで確認してください。"),
         h("p", {}, "地図: OpenFreeMap © OpenMapTiles ／ 駅と路線: © OpenStreetMap contributors（ODbL） ／ 場所の検索: Photon（OpenStreetMap）・国土地理院 ／ シェアサイクル: 公共交通オープンデータセンター（HELLO CYCLING・ドコモ・バイクシェア）"),
         h("p", {}, h("a", { href: "privacy.html" }, "プライバシーポリシー")),
         reset,
