@@ -243,3 +243,9 @@ button.link-btn:disabled { opacity: 0.5; }
 @media (prefers-reduced-motion: reduce) {
   .poster .ft, .poster .dt { animation: none; opacity: 1; }
 }
+
+/* ‹ 前の検索  2 / 3  次の検索 › */
+.res-nav { display: flex; align-items: center; justify-content: space-between; margin: 0 0 8px; }
+.res-nav button { font: inherit; font-size: 0.84rem; font-weight: 700; color: var(--accent-ink); background: none; border: none; padding: 6px 2px; cursor: pointer; }
+.res-nav button:disabled { color: #c4c7cc; cursor: default; }
+.res-nav span { font-size: 0.78rem; color: var(--muted); }

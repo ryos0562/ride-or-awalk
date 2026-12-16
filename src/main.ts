@@ -732,11 +732,31 @@ const past: Shown[] = [];
 function readControls(): Record<string, string> {
   return Object.fromEntries(CONTROL_IDS.map((id) => [id, (document.getElementById(id) as HTMLInputElement).value]));
 }
+const later: Shown[] = []; // results stepped back from (for 次の検索)
+
 function showEarlier(): boolean {
-  // Back during a search cancels it and shows the result from before it
-  const s = searching ? shown : past.pop();
-  searching = false;
+  if (searching) {
+    // Back during a search cancels it and shows the result from before it
+    searching = false;
+    seq++;
+    if (!shown) return false;
+    showResult(shown);
+    return true;
+  }
+  const s = past.pop();
   if (!s) return false;
+  if (shown) later.push(shown);
+  showResult(s);
+  return true;
+}
+function showLater(): boolean {
+  const s = later.pop();
+  if (!s) return false;
+  if (shown) past.push(shown);
+  showResult(s);
+  return true;
+}
+function showResult(s: Shown) {
   seq++; // drop a search still running
   for (const [id, v] of Object.entries(s.ctl)) (document.getElementById(id) as HTMLInputElement).value = v;
   whenTouched = true;
@@ -749,7 +769,19 @@ function showEarlier(): boolean {
   shown = s;
   render(s.result);
   collapseSearch();
-  return true;
+}
+
+/** ‹ 前の検索  2 / 3  次の検索 › — shown once there is more than one result to step through. */
+function resultNav(): HTMLElement | null {
+  const total = past.length + 1 + later.length;
+  if (total < 2) return null;
+  const prev = h("button", { type: "button" }, "‹ 前の検索");
+  const next = h("button", { type: "button" }, "次の検索 ›");
+  prev.disabled = past.length === 0;
+  next.disabled = later.length === 0;
+  prev.addEventListener("click", () => showEarlier());
+  next.addEventListener("click", () => showLater());
+  return h("div", { class: "res-nav" }, prev, h("span", {}, `${past.length + 1} / ${total}`), next);
 }
 
 // ---------- worker ----------
@@ -789,6 +821,7 @@ worker.onmessage = (e: MessageEvent<FromWorker>) => {
   searching = false;
   if (shown) past.push(shown);
   if (past.length > 10) past.shift();
+  later.length = 0; // a new search starts a new branch, like a browser
   if (pending) shown = { ...pending, result: m };
   lastResult = m;
   render(m);
@@ -1045,7 +1078,7 @@ function render(r: UiResult) {
     out.push(h("div", { class: "notice warn" }, "終電・始発は考慮していません。深夜・早朝はGoogleマップで時刻を確認してください。"));
   }
   if (lastArriveBy && r.baseline) {
-    out.push(h("div", { class: "notice" }, `${mdhm(lastArriveBy)} に着くための、いちばん遅い出発時刻を出しています（目安）`));
+    out.push(h("div", { class: "notice" }, `${mdhm(lastArriveBy)} に着くための、いちばん遅い出発時刻です（目安）。実際の電車の時刻によっては、乗り換えや到着の前に少し待つことがあります。時刻はGoogleマップで確かめてください。`));
   }
   if (r.target && r.baseline) {
     out.push(
@@ -1073,6 +1106,8 @@ function render(r: UiResult) {
     out.push(h("details", { class: "others" }, h("summary", {}, `その他のルート（${others.length}）`), ...others.map((o) => optionCard(o, "other"))));
   }
   out.push(h("p", { class: "fine" }, `時刻・運賃は目安です（計算 ${(r.ms / 1000).toFixed(1)}秒）`));
+  const nav = resultNav();
+  if (nav) out.unshift(nav);
   results.replaceChildren(...out);
   results.scrollTop = 0;
   // The height was set while the search was running (before there were results): size it again.
