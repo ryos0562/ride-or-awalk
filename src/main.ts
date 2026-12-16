@@ -232,7 +232,10 @@ function sheetHeight(state: SheetState): string {
   const max = Math.max(200, window.innerHeight - topBottom - 12); // keep the search bar visible
   if (!lastResult) {
     // Before a search there is only a short note: open just enough to read it.
-    const content = (document.querySelector("#results") as HTMLElement | null)?.scrollHeight ?? 0;
+    // Measure the note itself (scrollHeight would include the sheet's own height and grow on every drag).
+    const box = document.querySelector("#results") as HTMLElement | null;
+    const last = box?.lastElementChild as HTMLElement | null;
+    const content = box && last ? last.getBoundingClientRect().bottom - box.getBoundingClientRect().top + box.scrollTop + 16 : 0;
     return `${Math.min(Math.max(content + 44, 120), window.innerHeight * 0.52, max)}px`;
   }
   return `${Math.min(state === "half" ? window.innerHeight * 0.52 : max, max)}px`;
@@ -429,10 +432,12 @@ function renderSuggest() {
   suggestBox.replaceChildren(
     ...suggestItems.map((s, i) => {
       const li = h("li", { role: "option", "data-i": String(i) }, icon(KIND_ICON[s.kind], "sg-ic"), h("span", { class: "sg-name" }, s.name), s.sub ? h("span", { class: "sg-sub" }, s.sub) : null);
+      // Choose on a tap (click), not on touch-down: touching the list to scroll it must not pick an item.
+      // With a mouse, keep the input focused so the list does not close before the click lands.
       li.addEventListener("pointerdown", (e) => {
-        e.preventDefault(); // keep focus until chosen
-        choose(s);
+        if (e.pointerType === "mouse") e.preventDefault();
       });
+      li.addEventListener("click", () => choose(s));
       return li;
     }),
   );
