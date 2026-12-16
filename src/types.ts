@@ -49,6 +49,6 @@ export type ToWorker = {
 };
 
 export type FromWorker =
-  | { type: "ready"; stations: UiPoint[]; lines: Array<{ colour: string; coords: Array<[number, number]> }> }
+  | { type: "ready"; stations: UiPoint[] }
   | ({ type: "result" } & UiResult)
   | { type: "error"; id: number; message: string };

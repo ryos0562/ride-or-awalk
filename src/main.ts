@@ -35,7 +35,6 @@ interface Settings {
   showTransfers: boolean;
   showEfficiency: boolean;
   sort: "efficiency" | "steps" | "fare";
-  showLineColors: boolean;
   shareOps: Record<Operator, boolean>;
 }
 
@@ -50,7 +49,6 @@ const DEFAULTS: Settings = {
   showTransfers: false,
   showEfficiency: true,
   sort: "efficiency",
-  showLineColors: false,
   shareOps: { hello: true, docomo: true },
 };
 
@@ -222,9 +220,16 @@ document.querySelectorAll(".settings-btn").forEach((b) => b.append(icon("gear"))
 
 const sheet = $("#sheet");
 type SheetState = "peek" | "half" | "full";
+function sheetHeight(state: SheetState): string {
+  if (state === "peek") return "120px";
+  const topBottom = document.querySelector("#top")?.getBoundingClientRect().bottom ?? 90;
+  const max = Math.max(200, window.innerHeight - topBottom - 12); // keep the search bar visible
+  return `${Math.min(state === "half" ? window.innerHeight * 0.52 : max, max)}px`;
+}
 function setSheet(state: SheetState) {
+  if (!lastResult) state = "peek"; // nothing to show yet
   sheet.dataset.state = state;
-  document.documentElement.style.setProperty("--sheet-h", state === "peek" ? "120px" : state === "half" ? "52vh" : "88vh");
+  document.documentElement.style.setProperty("--sheet-h", sheetHeight(state));
   if (state !== "peek" && lastResult && !$("#search-panel").hidden) collapseSearch();
 }
 const handle = $("#handle");
@@ -263,17 +268,6 @@ map.addControl(
 
 let mapReady = false;
 let pendingRoute: UiOption | null = null;
-type Lines = Array<{ colour: string; coords: Array<[number, number]> }>;
-let pendingLines: Lines | null = null;
-
-function setTransitLines(lines: Lines) {
-  if (!mapReady) {
-    pendingLines = lines;
-    return;
-  }
-  const features = lines.map((l): GeoJSON.Feature => ({ type: "Feature", properties: { color: l.colour }, geometry: { type: "LineString", coordinates: l.coords } }));
-  (map.getSource("transit") as maplibregl.GeoJSONSource | undefined)?.setData({ type: "FeatureCollection", features });
-}
 const EMPTY: GeoJSON.FeatureCollection = { type: "FeatureCollection", features: [] };
 const source = (id: string) => map.getSource(id) as maplibregl.GeoJSONSource | undefined;
 
@@ -302,8 +296,6 @@ map.on("load", () => {
   for (const id of ["railway_dashline", "railway_transit_dashline", "railway_service_dashline"]) {
     if (map.getLayer(id)) map.setLayoutProperty(id, "visibility", "none");
   }
-  map.addSource("transit", { type: "geojson", data: EMPTY });
-  map.addLayer({ id: "transit-lines", type: "line", source: "transit", layout: { "line-cap": "round", "line-join": "round", visibility: settings.showLineColors ? "visible" : "none" }, paint: { "line-color": ["get", "color"], "line-width": ["interpolate", ["linear"], ["zoom"], 9, 0.8, 12, 2, 15, 4], "line-opacity": 0.6 } });
   map.addSource("route", { type: "geojson", data: EMPTY });
   map.addSource("stops", { type: "geojson", data: EMPTY });
   map.addSource("ports", { type: "geojson", data: EMPTY });
@@ -319,7 +311,6 @@ map.on("load", () => {
   map.addLayer({ id: "ports", type: "circle", source: "ports", paint: { "circle-radius": 7, "circle-color": ["get", "color"], "circle-stroke-color": "#ffffff", "circle-stroke-width": 2 } });
   document.querySelector(".maplibregl-ctrl-attrib")?.classList.remove("maplibregl-compact-show");
   mapReady = true;
-  if (pendingLines) setTransitLines(pendingLines);
   if (pendingRoute) drawRoute(pendingRoute);
 });
 
@@ -352,7 +343,6 @@ function drawRoute(o: UiOption) {
   }
   source("route")?.setData({ type: "FeatureCollection", features });
   source("stops")?.setData({ type: "FeatureCollection", features: stopFeatures });
-  map.setPaintProperty("transit-lines", "line-opacity", 0.22); // let the chosen route stand out
   if (!bounds.isEmpty()) map.fitBounds(bounds, { padding: fitPadding(), maxZoom: 15, duration: 600 });
 }
 
@@ -361,7 +351,6 @@ function clearRoute() {
   source("route")?.setData(EMPTY);
   source("stops")?.setData(EMPTY);
   source("ports")?.setData(EMPTY);
-  map.setPaintProperty("transit-lines", "line-opacity", 0.6);
 }
 
 // ---------- origin / destination with suggestions ----------
@@ -538,25 +527,32 @@ function tuckAway() {
 
 // Long press (touch) or right click: choose this place. Tap: close the popup if one is open, otherwise tuck away.
 let longPressTimer = 0;
-let lastLongPress = 0; // a tap right after a long press is the same gesture: ignore it
+let swallowClick = false; // the tap that ends a long press is part of it; the next gesture clears this
 map.on("touchstart", (e) => {
+  swallowClick = false;
   if (e.points.length !== 1) return;
   clearTimeout(longPressTimer);
   const at = e.lngLat;
   longPressTimer = window.setTimeout(() => {
-    lastLongPress = Date.now();
+    swallowClick = true;
     showPlacePopup(at);
-  }, 550);
+  }, 500);
+});
+map.on("mousedown", (e) => {
+  if (e.originalEvent.button === 0) swallowClick = false;
 });
 for (const ev of ["touchend", "touchmove", "dragstart", "zoomstart"] as const) map.on(ev, () => clearTimeout(longPressTimer));
 map.on("contextmenu", (e) => {
   clearTimeout(longPressTimer);
-  if (Date.now() - lastLongPress < 700) return; // the touch timer already opened it
-  lastLongPress = Date.now();
+  if (swallowClick) return; // the touch timer already opened it
+  swallowClick = true;
   showPlacePopup(e.lngLat);
 });
 map.on("click", () => {
-  if (Date.now() - lastLongPress < 700) return;
+  if (swallowClick) {
+    swallowClick = false;
+    return;
+  }
   if (openPopup) {
     openPopup.remove();
     openPopup = null;
@@ -627,7 +623,7 @@ function expandSearch() {
   $("#search-panel").hidden = false;
   if (sheet.dataset.state !== "peek") {
     sheet.dataset.state = "peek";
-    document.documentElement.style.setProperty("--sheet-h", "120px");
+    document.documentElement.style.setProperty("--sheet-h", sheetHeight("peek"));
   }
 }
 $("#summary-open").addEventListener("click", expandSearch);
@@ -645,7 +641,6 @@ worker.onmessage = (e: MessageEvent<FromWorker>) => {
   if (m.type === "ready") {
     stations = m.stations;
     for (const s of stations) stationByName.set(s.name, s);
-    setTransitLines(m.lines);
     results.replaceChildren(
       h("p", { class: "hint" }, "出発地と目的地を入れて「検索」。駅名のほか、建物名や住所でも探せます。地図を長押しすると、その場所を出発・到着にしたり、自宅などとして登録したりできます。地図をタップすると、上と下の板が小さくなります。"),
     );
@@ -678,7 +673,7 @@ $("#go").addEventListener("click", () => {
   lastResult = lastResult ?? null;
   collapseSearch();
   sheet.dataset.state = "half";
-  document.documentElement.style.setProperty("--sheet-h", "52vh");
+  document.documentElement.style.setProperty("--sheet-h", sheetHeight("half"));
   results.replaceChildren(h("p", { class: "hint" }, "探しています…"));
   const msg: ToWorker = {
     type: "search",
@@ -945,6 +940,7 @@ function numberInput(key: keyof Settings, min: number, max: number): HTMLInputEl
     if (v >= min && v <= max) {
       (settings[key] as number) = v;
       saveSettings();
+      if (key === "cadence") renderSettings();
     } else input.value = String(settings[key]);
   });
   return input;
@@ -955,6 +951,7 @@ function selectInput(key: keyof Settings, choices: Array<[string, string]>): HTM
   sel.addEventListener("change", () => {
     (settings[key] as string) = sel.value;
     saveSettings();
+    if (key === "speed") renderSettings();
     if (lastResult) render(lastResult);
   });
   return sel;
@@ -970,13 +967,6 @@ function toggle(label: string, key: keyof Settings, hint?: string): HTMLElement 
   return h("label", { class: "field toggle" }, h("span", { class: "field-label" }, label, hint ? h("small", {}, hint) : null), input);
 }
 
-function lineToggle(): HTMLElement {
-  const el = toggle("路線を色で表示（簡易）", "showLineColors", "駅と駅を直線で結んだ、おおよその路線図");
-  el.querySelector("input")!.addEventListener("change", () => {
-    if (mapReady) map.setLayoutProperty("transit-lines", "visibility", settings.showLineColors ? "visible" : "none");
-  });
-  return el;
-}
 function shareToggle(label: string, op: Operator): HTMLElement {
   const input = h("input", { type: "checkbox", class: "switch" });
   input.checked = settings.shareOps[op];
@@ -1039,6 +1029,13 @@ function backupButtons(): HTMLElement {
   );
 }
 
+/** Walking time comes from the speed, steps from time × steps per minute; together they imply a stride. */
+function strideNote(): HTMLElement {
+  const cm = Math.round(strideM() * 100);
+  return h("p", { class: "fine" },
+    `歩数は「歩く時間 × 1分あたりの歩数」で出します（歩く時間は歩く速さから）。今の設定だと歩幅は約${cm}cm です。ふだんの歩幅（目安は身長×0.45）とずれているときは、歩く速さを合わせると歩数の目安が正確になります。`);
+}
+
 function renderSettings() {
   const modal = $("#settings");
   const close = h("button", { type: "button", class: "icon-btn", "aria-label": "閉じる" }, icon("close"));
@@ -1065,8 +1062,9 @@ function renderSettings() {
       h("header", {}, h("h2", {}, "設定"), close),
       h("section", {},
         h("h3", {}, "歩き方"),
-        field("歩く速さ", selectInput("speed", Object.entries(SPEEDS).map(([k, v]) => [k, v.label]))),
-        field("1分あたりの歩数", numberInput("cadence", 60, 180), "歩数計やヘルスコネクトで分かる人は自分の値を。分からなければ110のままで"),
+        field("歩く速さ", selectInput("speed", Object.entries(SPEEDS).map(([k, v]) => [k, v.label])), "歩く時間の計算に使います"),
+        field("1分あたりの歩数", numberInput("cadence", 60, 180), "歩数の計算に使います。歩数計やヘルスコネクトで分かる人は自分の値を。分からなければ110のままで"),
+        strideNote(),
       ),
       h("section", {},
         h("h3", {}, "絞り込みと並べ方"),
@@ -1078,10 +1076,6 @@ function renderSettings() {
         toggle("運賃の差", "showFare"),
         toggle("乗り換えの回数", "showTransfers"),
         toggle("コスパ", "showEfficiency", "普通のルートより1分遅れるごとに、何歩増えるか"),
-      ),
-      h("section", {},
-        h("h3", {}, "地図"),
-        lineToggle(),
       ),
       h("section", {},
         h("h3", {}, "シェアサイクル"),
