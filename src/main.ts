@@ -170,6 +170,7 @@ $("#app").append(
   h("div", { id: "top" },
     h("div", { class: "panel", id: "search-panel" },
       h("div", { class: "brand" },
+        h("img", { class: "brand-icon", src: `${import.meta.env.BASE_URL}icons/icon-192.png`, alt: "", width: "28", height: "28" }),
         h("strong", {}, "Ride or Awalk"), h("span", {}, "遠まわり案内"),
         h("button", { type: "button", class: "icon-btn settings-btn", title: "設定", "aria-label": "設定" }),
       ),
@@ -188,11 +189,20 @@ $("#app").append(
       ),
       h("ul", { id: "suggest", class: "suggest", role: "listbox", hidden: "" }),
       h("div", { class: "conds" },
-        h("label", { class: "cond" }, h("span", {}, "出発"),
-          h("select", { id: "depart-mode" }, h("option", { value: "now" }, "今すぐ"), h("option", { value: "at" }, "日時を指定")),
+        h("label", { class: "cond" }, h("span", {}, "時刻"),
+          h("select", { id: "time-mode" },
+            h("option", { value: "now" }, "今すぐ出発"),
+            h("option", { value: "dep" }, "出発時刻を指定"),
+            h("option", { value: "arr" }, "到着時刻を指定"),
+          ),
         ),
-        h("input", { id: "depart-at", type: "datetime-local", class: "cond-extra", hidden: "" }),
-        h("label", { class: "cond" }, h("span", {}, "期限"),
+        h("div", { id: "when", class: "cond", hidden: "" },
+          h("span", { id: "when-label" }, "出発"),
+          h("select", { id: "when-day", "aria-label": "日付" }),
+          h("select", { id: "when-h", "aria-label": "時" }), h("span", {}, ":"),
+          h("select", { id: "when-m", "aria-label": "分" }),
+        ),
+        h("label", { id: "deadline-cond", class: "cond" }, h("span", {}, "期限"),
           h("select", { id: "deadline-mode" },
             h("option", { value: "none" }, "なし"),
             h("option", { value: "within" }, "○分以内"),
@@ -200,7 +210,10 @@ $("#app").append(
           ),
         ),
         h("input", { id: "within", type: "number", min: "5", max: "240", value: "45", class: "cond-extra", hidden: "", inputmode: "numeric", "aria-label": "何分以内" }),
-        h("input", { id: "by", type: "time", class: "cond-extra", hidden: "", "aria-label": "何時何分まで" }),
+        h("div", { id: "by", class: "cond", hidden: "" },
+          h("select", { id: "by-h", "aria-label": "時" }), h("span", {}, ":"),
+          h("select", { id: "by-m", "aria-label": "分" }), h("span", {}, "まで"),
+        ),
         h("label", { class: "cond" }, h("span", {}, "あと何歩？"),
           h("input", { id: "target", type: "number", min: "0", step: "500", placeholder: "任意", inputmode: "numeric" }),
         ),
@@ -587,52 +600,106 @@ map.on("click", () => {
 
 // ---------- departure / deadline / target ----------
 
-const departMode = $<HTMLSelectElement>("#depart-mode");
-const departAt = $<HTMLInputElement>("#depart-at");
+// Times are picked from lists (day / hour / 5-minute steps) rather than the browser's clock dialog,
+// which can push its buttons off screen on phones with large text.
+const timeMode = $<HTMLSelectElement>("#time-mode");
 const deadlineMode = $<HTMLSelectElement>("#deadline-mode");
+const sel = (id: string) => $<HTMLSelectElement>(`#${id}`);
+const pad2 = (n: number) => String(n).padStart(2, "0");
+const WEEKDAY = "日月火水木金土";
+const ARRIVAL_WINDOW_MIN = 180; // arrive-by search: consider leaving up to 3 hours before
 
-function localInputValue(d: Date): string {
-  const p = (n: number) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
+function fillHourMinute(hId: string, mId: string) {
+  sel(hId).replaceChildren(...Array.from({ length: 24 }, (_, i) => h("option", { value: String(i) }, String(i))));
+  sel(mId).replaceChildren(...Array.from({ length: 12 }, (_, i) => h("option", { value: String(i * 5) }, pad2(i * 5))));
 }
-departMode.addEventListener("change", () => {
-  departAt.hidden = departMode.value !== "at";
-  if (departMode.value === "at" && !departAt.value) departAt.value = localInputValue(new Date(Date.now() + 60 * 60000));
+function fillDays() {
+  const keep = sel("when-day").value;
+  const today = new Date();
+  sel("when-day").replaceChildren(...Array.from({ length: 7 }, (_, i) => {
+    const d = new Date(today.getFullYear(), today.getMonth(), today.getDate() + i);
+    const label = i === 0 ? "今日" : i === 1 ? "明日" : `${d.getMonth() + 1}/${d.getDate()}(${WEEKDAY[d.getDay()]})`;
+    return h("option", { value: String(i) }, label);
+  }));
+  if (keep) sel("when-day").value = keep;
+}
+fillHourMinute("when-h", "when-m");
+fillHourMinute("by-h", "by-m");
+fillDays();
+
+/** Put a time into the pickers, rounded up to 5 minutes. */
+function setPicker(t: Date, dayId: string | null, hId: string, mId: string) {
+  const r = new Date(Math.ceil(t.getTime() / 300000) * 300000);
+  if (dayId) {
+    const today = new Date();
+    const d0 = new Date(today.getFullYear(), today.getMonth(), today.getDate()).getTime();
+    const d1 = new Date(r.getFullYear(), r.getMonth(), r.getDate()).getTime();
+    sel(dayId).value = String(Math.min(6, Math.max(0, Math.round((d1 - d0) / 86400000))));
+  }
+  sel(hId).value = String(r.getHours());
+  sel(mId).value = String(r.getMinutes());
+}
+function pickedWhen(): Date {
+  const today = new Date();
+  return new Date(today.getFullYear(), today.getMonth(), today.getDate() + Number(sel("when-day").value), Number(sel("when-h").value), Number(sel("when-m").value));
+}
+
+let whenTouched = false;
+function syncTimeUi() {
+  const mode = timeMode.value;
+  $("#when").hidden = mode === "now";
+  $("#when-label").textContent = mode === "arr" ? "到着" : "出発";
+  // arriving by a time already is the deadline
+  $("#deadline-cond").hidden = mode === "arr";
+  $("#within").hidden = mode === "arr" || deadlineMode.value !== "within";
+  $("#by").hidden = mode === "arr" || deadlineMode.value !== "by";
+}
+timeMode.addEventListener("change", () => {
+  if (timeMode.value !== "now" && !whenTouched) {
+    fillDays();
+    setPicker(new Date(Date.now() + (timeMode.value === "arr" ? 120 : 60) * 60000), "when-day", "when-h", "when-m");
+  }
+  syncTimeUi();
 });
+["when-day", "when-h", "when-m"].forEach((id) => sel(id).addEventListener("change", () => (whenTouched = true)));
 deadlineMode.addEventListener("change", () => {
-  $("#within").hidden = deadlineMode.value !== "within";
-  $("#by").hidden = deadlineMode.value !== "by";
+  if (deadlineMode.value === "by") setPicker(new Date(Date.now() + 60 * 60000), null, "by-h", "by-m");
+  syncTimeUi();
 });
 
-function departure(): Date | null {
-  if (departMode.value !== "at") return new Date();
-  const d = new Date(departAt.value);
-  return isNaN(d.getTime()) ? null : d;
-}
-
-function deadlineMin(dep: Date): number | undefined | "invalid" {
+type TimePlan = { dep: Date; arriveBy: Date | null; deadline: number | undefined };
+/** When to leave, and the deadline (minutes) for the search. Returns a message when something is off. */
+function timePlan(): TimePlan | string {
+  const now = new Date();
+  if (timeMode.value === "arr") {
+    const arr = pickedWhen();
+    if (arr.getTime() - now.getTime() < 10 * 60000) return "到着時刻は、今から10分以上あとにしてください。";
+    // The search ignores the clock (times are estimates), so search from up to 3 hours before
+    // and show each route's latest departure (arrival − travel time).
+    const dep = new Date(Math.max(now.getTime(), arr.getTime() - ARRIVAL_WINDOW_MIN * 60000));
+    return { dep, arriveBy: arr, deadline: (arr.getTime() - dep.getTime()) / 60000 };
+  }
+  const dep = timeMode.value === "dep" ? pickedWhen() : now;
   if (deadlineMode.value === "within") {
     const v = Number($<HTMLInputElement>("#within").value);
-    return v > 0 ? v : "invalid";
+    return v > 0 ? { dep, arriveBy: null, deadline: v } : "期限（○分以内）を確認してください。";
   }
   if (deadlineMode.value === "by") {
-    const v = $<HTMLInputElement>("#by").value;
-    if (!v) return "invalid";
-    const [hh, mm] = v.split(":").map(Number);
     const t = new Date(dep);
-    t.setHours(hh, mm, 0, 0);
+    t.setHours(Number(sel("by-h").value), Number(sel("by-m").value), 0, 0);
     if (t.getTime() <= dep.getTime()) t.setDate(t.getDate() + 1); // e.g. leave 23:30, arrive by 0:30
-    return (t.getTime() - dep.getTime()) / 60000;
+    return { dep, arriveBy: null, deadline: (t.getTime() - dep.getTime()) / 60000 };
   }
-  return undefined;
+  return { dep, arriveBy: null, deadline: undefined };
 }
 
 // ---------- search panel collapse ----------
 
 let lastDeparture = new Date();
+let lastArriveBy: Date | null = null; // set when searching by arrival time
+const mdhm = (d: Date) => `${d.getMonth() + 1}/${d.getDate()} ${hhmm(d)}`;
 function collapseSearch() {
-  const dep = lastDeparture;
-  const when = departMode.value === "now" ? "今すぐ出発" : `${dep.getMonth() + 1}/${dep.getDate()} ${hhmm(dep)} 出発`;
+  const when = lastArriveBy ? `${mdhm(lastArriveBy)} 着` : timeMode.value === "now" ? "今すぐ出発" : `${mdhm(lastDeparture)} 出発`;
   const hasRoute = chosen.from || chosen.to;
   $("#summary-open").replaceChildren(
     h("span", { class: "sum-route" }, hasRoute ? `${chosen.from?.name ?? "（出発地）"} → ${chosen.to?.name ?? "（目的地）"}` : "どこへ行く？"),
@@ -651,6 +718,37 @@ function expandSearch() {
   }
 }
 $("#summary-open").addEventListener("click", expandSearch);
+
+// ---------- earlier results (Back returns to them) ----------
+
+const CONTROL_IDS = ["time-mode", "when-day", "when-h", "when-m", "deadline-mode", "within", "by-h", "by-m", "target"];
+type Shown = { from: Place | null; to: Place | null; dep: Date; arriveBy: Date | null; ctl: Record<string, string>; result: UiResult };
+let pending: Omit<Shown, "result"> | null = null; // conditions of the search in progress
+let shown: Shown | null = null; // the result on screen (or, while searching, the one before)
+let searching = false;
+const past: Shown[] = [];
+function readControls(): Record<string, string> {
+  return Object.fromEntries(CONTROL_IDS.map((id) => [id, (document.getElementById(id) as HTMLInputElement).value]));
+}
+function showEarlier(): boolean {
+  // Back during a search cancels it and shows the result from before it
+  const s = searching ? shown : past.pop();
+  searching = false;
+  if (!s) return false;
+  seq++; // drop a search still running
+  for (const [id, v] of Object.entries(s.ctl)) (document.getElementById(id) as HTMLInputElement).value = v;
+  whenTouched = true;
+  syncTimeUi();
+  setPoint("from", s.from);
+  setPoint("to", s.to);
+  lastDeparture = s.dep;
+  lastArriveBy = s.arriveBy;
+  lastResult = s.result;
+  shown = s;
+  render(s.result);
+  collapseSearch();
+  return true;
+}
 
 // ---------- worker ----------
 
@@ -681,10 +779,15 @@ worker.onmessage = (e: MessageEvent<FromWorker>) => {
     return;
   }
   if (m.type === "error") {
+    searching = false;
     results.replaceChildren(h("div", { class: "notice error" }, `うまく検索できませんでした（${m.message}）`));
     return;
   }
   if (m.id !== seq) return; // an older search
+  searching = false;
+  if (shown) past.push(shown);
+  if (past.length > 10) past.shift();
+  if (pending) shown = { ...pending, result: m };
   lastResult = m;
   render(m);
 };
@@ -696,12 +799,15 @@ $("#go").addEventListener("click", () => {
     alert("出発地と目的地を候補から選んでください。地図の長押しでも指定できます。");
     return;
   }
-  const dep = departure();
-  if (!dep) return alert("出発日時を確認してください。");
-  const dl = deadlineMin(dep);
-  if (dl === "invalid") return alert("到着期限を確認してください。");
+  const plan = timePlan();
+  if (typeof plan === "string") return alert(plan);
+  const dep = plan.dep;
+  const dl = plan.deadline;
   const target = Number($<HTMLInputElement>("#target").value) || 0;
   lastDeparture = dep;
+  lastArriveBy = plan.arriveBy;
+  pending = { from: chosen.from, to: chosen.to, dep, arriveBy: plan.arriveBy, ctl: readControls() };
+  searching = true;
   drawEndpoint("from");
   drawEndpoint("to");
   lastResult = lastResult ?? null;
@@ -785,8 +891,15 @@ function timeline(o: UiOption, dep: Date): HTMLElement {
   return list;
 }
 
+/** Departure shown for a route: the search's departure, or (arriving by a time) the latest one that still makes it. */
+function departFor(o: UiOption): Date {
+  if (!lastArriveBy) return lastDeparture;
+  // round up to the second, so departure + travel time shows exactly the arrival time (not a minute before)
+  return new Date(Math.ceil((lastArriveBy.getTime() - o.totalMin * 60000) / 1000) * 1000);
+}
+
 function optionCard(o: UiOption, kind: "pick" | "base" | "other"): HTMLElement {
-  const dep = lastDeparture;
+  const dep = departFor(o);
   const card = h("article", { class: `card opt ${kind}`, tabindex: "0" });
   const tags = h("div", { class: "tags" });
   for (const p of o.picks) tags.append(h("span", { class: `tag ${p}` }, PICK_LABEL[p] ?? p));
@@ -924,10 +1037,13 @@ function otherWays(r: UiResult): HTMLElement {
 function render(r: UiResult) {
   clearRoute();
   const out: HTMLElement[] = [];
-  const dep = lastDeparture;
+  const dep = r.baseline ? departFor(r.baseline) : lastDeparture;
   const hour = dep.getHours();
   if (hour >= 23 || hour < 5) {
     out.push(h("div", { class: "notice warn" }, "終電・始発は考慮していません。深夜・早朝はGoogleマップで時刻を確認してください。"));
+  }
+  if (lastArriveBy && r.baseline) {
+    out.push(h("div", { class: "notice" }, `${mdhm(lastArriveBy)} に着くための、いちばん遅い出発時刻を出しています（目安）`));
   }
   if (r.target && r.baseline) {
     out.push(
@@ -1161,12 +1277,13 @@ function closeTopUi(): boolean {
     suggestBox.hidden = true;
     return true;
   }
-  if (sheet.dataset.state !== "peek") {
-    setSheet("peek");
-    return true;
-  }
   if (!$("#search-panel").hidden && (lastResult || chosen.from || chosen.to)) {
     collapseSearch();
+    return true;
+  }
+  if (showEarlier()) return true;
+  if (sheet.dataset.state !== "peek") {
+    setSheet("peek");
     return true;
   }
   return false;

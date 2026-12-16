@@ -35,6 +35,7 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #e8eaed; }
 #search-panel { padding: 10px 12px 12px; }
 .brand { display: flex; align-items: center; gap: 8px; margin: 0 0 4px 2px; }
 .brand .settings-btn { margin-left: auto; }
+.brand-icon { width: 28px; height: 28px; border-radius: 7px; flex: none; }
 .brand strong { font-size: 1.05rem; letter-spacing: 0.01em; }
 .brand span { font-size: 0.8rem; color: var(--muted); }
 .od { display: flex; align-items: center; gap: 8px; }
