@@ -35,9 +35,12 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #e8eaed; }
 #search-panel { padding: 10px 12px 12px; }
 .brand { display: flex; align-items: center; gap: 8px; margin: 0 0 4px 2px; }
 .brand .settings-btn { margin-left: auto; }
-.brand-icon { width: 28px; height: 28px; border-radius: 7px; flex: none; }
-.brand strong { font-size: 1.05rem; letter-spacing: 0.01em; }
-.brand span { font-size: 0.8rem; color: var(--muted); }
+/* wordmark: Nunito 900 for the name (loaded only for these letters), the subtitle in the accent */
+.wordmark { line-height: 1.05; }
+.wm-name { font-family: Nunito, "M PLUS Rounded 1c", system-ui, sans-serif; font-weight: 900; font-size: 1.45rem; color: var(--ink); }
+.wm-or { font-size: 0.6em; color: var(--muted); }
+.wm-awalk { color: var(--accent); }
+.wm-sub { font-weight: 800; font-size: 0.74rem; color: var(--accent); margin-top: 4px; letter-spacing: 0.04em; }
 .od { display: flex; align-items: center; gap: 8px; }
 .od-rail { display: flex; flex-direction: column; align-items: center; width: 14px; gap: 3px; }
 .dot { width: 10px; height: 10px; border-radius: 50%; }
