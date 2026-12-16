@@ -1,0 +1,5 @@
+# raw downloads and scratch files
+work/
+node_modules/
+dist/
+.env
