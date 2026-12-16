@@ -201,3 +201,5 @@ button.link-btn:disabled { opacity: 0.5; }
 .step.rent .step-no { background: #137333; }
 .step.ride .step-no { background: #5f6368; }
 .step.ret .step-no { background: #1a73e8; }
+.handle { height: 32px; touch-action: none; }
+.backup-btns { display: flex; gap: 18px; margin-top: 6px; }

@@ -227,9 +227,21 @@ function setSheet(state: SheetState) {
   document.documentElement.style.setProperty("--sheet-h", state === "peek" ? "120px" : state === "half" ? "52vh" : "88vh");
   if (state !== "peek" && lastResult && !$("#search-panel").hidden) collapseSearch();
 }
-$("#handle").addEventListener("click", () => {
-  const s = sheet.dataset.state as SheetState;
-  setSheet(s === "peek" ? "half" : s === "half" ? "full" : "peek");
+const handle = $("#handle");
+let dragY: number | null = null;
+handle.addEventListener("pointerdown", (e) => {
+  dragY = e.clientY;
+  handle.setPointerCapture(e.pointerId);
+});
+handle.addEventListener("pointerup", (e) => {
+  if (dragY === null) return;
+  const dy = e.clientY - dragY;
+  dragY = null;
+  const order: SheetState[] = ["peek", "half", "full"];
+  const i = order.indexOf(sheet.dataset.state as SheetState);
+  if (dy > 30) setSheet(order[Math.max(0, i - 1)]);
+  else if (dy < -30) setSheet(order[Math.min(2, i + 1)]);
+  else setSheet(i === 0 ? "half" : "peek"); // a tap opens, or closes when open
 });
 
 // ---------- map ----------
@@ -450,7 +462,7 @@ function updateSuggest(which: "from" | "to") {
     suggestItems = suggestItems.concat(extra);
     renderSuggest();
     if (suggestItems.length === 0) {
-      suggestBox.replaceChildren(h("li", { class: "sg-hint" }, "見つかりませんでした。建物名は載っていないことがあります。住所で入れるか、地図をタップして選んでください。よく行く場所は登録しておくと便利です。"));
+      suggestBox.replaceChildren(h("li", { class: "sg-hint" }, "見つかりませんでした。建物名は載っていないことがあります。住所で入れるか、地図を長押しして選んでください。よく行く場所は登録しておくと便利です。"));
       suggestBox.hidden = false;
     }
   }, 400);
@@ -489,25 +501,68 @@ $("#swap").addEventListener("click", () => {
 });
 $("#here").addEventListener("click", () => useCurrentLocation("from"));
 
-map.on("click", (e) => {
-  const pt = { lat: e.lngLat.lat, lon: e.lngLat.lng };
+let openPopup: maplibregl.Popup | null = null;
+
+function showPlacePopup(lngLat: maplibregl.LngLat) {
+  openPopup?.remove();
+  const pt = { lat: lngLat.lat, lon: lngLat.lng };
   const box = h("div", { class: "popup" });
-  const popup = new maplibregl.Popup({ closeButton: false, maxWidth: "240px" });
+  const popup = new maplibregl.Popup({ closeButton: false, closeOnClick: false, maxWidth: "240px" });
+  const close = () => {
+    popup.remove();
+    openPopup = null;
+  };
   const bFrom = h("button", { type: "button" }, "ここを出発に");
   const bTo = h("button", { type: "button" }, "ここを到着に");
   const bSave = h("button", { type: "button", class: "ghost" }, "この場所を登録");
-  bFrom.onclick = () => { setPoint("from", { name: "地図で選んだ地点（出発）", ...pt }); popup.remove(); expandSearch(); };
-  bTo.onclick = () => { setPoint("to", { name: "地図で選んだ地点（到着）", ...pt }); popup.remove(); expandSearch(); };
+  bFrom.onclick = () => { setPoint("from", { name: "地図で選んだ地点（出発）", ...pt }); close(); expandSearch(); };
+  bTo.onclick = () => { setPoint("to", { name: "地図で選んだ地点（到着）", ...pt }); close(); expandSearch(); };
   bSave.onclick = () => {
     const name = prompt("登録する名前（例: 自宅、職場）")?.trim();
     if (!name) return;
     places = places.filter((p) => p.name !== name).concat({ name, ...pt });
     savePlaces();
     renderSettings();
-    popup.remove();
+    close();
   };
   box.append(bFrom, bTo, bSave);
-  popup.setLngLat(e.lngLat).setDOMContent(box).addTo(map);
+  popup.setLngLat(lngLat).setDOMContent(box).addTo(map);
+  openPopup = popup;
+}
+
+/** Make room for the map: shrink the result sheet and fold the search panel. */
+function tuckAway() {
+  if (sheet.dataset.state !== "peek") setSheet("peek");
+  if (!$("#search-panel").hidden) collapseSearch();
+}
+
+// Long press (touch) or right click: choose this place. Tap: close the popup if one is open, otherwise tuck away.
+let longPressTimer = 0;
+let lastLongPress = 0; // a tap right after a long press is the same gesture: ignore it
+map.on("touchstart", (e) => {
+  if (e.points.length !== 1) return;
+  clearTimeout(longPressTimer);
+  const at = e.lngLat;
+  longPressTimer = window.setTimeout(() => {
+    lastLongPress = Date.now();
+    showPlacePopup(at);
+  }, 550);
+});
+for (const ev of ["touchend", "touchmove", "dragstart", "zoomstart"] as const) map.on(ev, () => clearTimeout(longPressTimer));
+map.on("contextmenu", (e) => {
+  clearTimeout(longPressTimer);
+  if (Date.now() - lastLongPress < 700) return; // the touch timer already opened it
+  lastLongPress = Date.now();
+  showPlacePopup(e.lngLat);
+});
+map.on("click", () => {
+  if (Date.now() - lastLongPress < 700) return;
+  if (openPopup) {
+    openPopup.remove();
+    openPopup = null;
+    return;
+  }
+  tuckAway();
 });
 
 // ---------- departure / deadline / target ----------
@@ -558,9 +613,10 @@ let lastDeparture = new Date();
 function collapseSearch() {
   const dep = lastDeparture;
   const when = departMode.value === "now" ? "今すぐ出発" : `${dep.getMonth() + 1}/${dep.getDate()} ${hhmm(dep)} 出発`;
+  const hasRoute = chosen.from || chosen.to;
   $("#summary-open").replaceChildren(
-    h("span", { class: "sum-route" }, `${chosen.from?.name ?? ""} → ${chosen.to?.name ?? ""}`),
-    h("span", { class: "sum-when" }, when),
+    h("span", { class: "sum-route" }, hasRoute ? `${chosen.from?.name ?? "（出発地）"} → ${chosen.to?.name ?? "（目的地）"}` : "どこへ行く？"),
+    h("span", { class: "sum-when" }, hasRoute ? when : "タップして検索"),
   );
   $("#summary").hidden = false;
   $("#search-panel").hidden = true;
@@ -591,7 +647,7 @@ worker.onmessage = (e: MessageEvent<FromWorker>) => {
     for (const s of stations) stationByName.set(s.name, s);
     setTransitLines(m.lines);
     results.replaceChildren(
-      h("p", { class: "hint" }, "出発地と目的地を入れて「検索」。駅名のほか、建物名や住所でも探せます。地図をタップすると、その場所を出発・到着にしたり、自宅などとして登録したりできます。"),
+      h("p", { class: "hint" }, "出発地と目的地を入れて「検索」。駅名のほか、建物名や住所でも探せます。地図を長押しすると、その場所を出発・到着にしたり、自宅などとして登録したりできます。地図をタップすると、上と下の板が小さくなります。"),
     );
     return;
   }
@@ -608,7 +664,7 @@ $("#go").addEventListener("click", () => {
   chosen.from ??= resolveTyped("from");
   chosen.to ??= resolveTyped("to");
   if (!chosen.from || !chosen.to) {
-    alert("出発地と目的地を、候補から選んでください（駅名・建物名・住所・登録した場所）。地図をタップして決めることもできます。");
+    alert("出発地と目的地を、候補から選んでください（駅名・建物名・住所・登録した場所）。地図を長押しして決めることもできます。");
     return;
   }
   const dep = departure();
@@ -655,8 +711,8 @@ function routeChips(o: UiOption): HTMLElement {
 }
 
 function fareBadge(o: UiOption): HTMLElement {
-  if (o.fareClass === "same") return h("span", { class: "badge same" }, "同等の運賃");
-  return h("span", { class: `badge ${o.fareClass}` }, signed(o.fareDiff, "円"));
+  const diff = o.fareClass === "same" ? "同等" : signed(o.fareDiff, "円");
+  return h("span", { class: `badge ${o.fareClass}` }, `¥${num(o.fare)}（${diff}）`);
 }
 
 function timeline(o: UiOption, dep: Date): HTMLElement {
@@ -950,6 +1006,39 @@ function registerHere(): HTMLElement {
   return btn;
 }
 
+function backupButtons(): HTMLElement {
+  const exp = h("button", { type: "button", class: "text-btn" }, "書き出す（バックアップ）");
+  exp.onclick = () => {
+    const blob = new Blob([JSON.stringify({ app: "ride-or-awalk", version: 1, places, settings }, null, 1)], { type: "application/json" });
+    const a = h("a", { href: URL.createObjectURL(blob), download: "ride-or-awalk-backup.json" });
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  };
+  const file = h("input", { type: "file", accept: "application/json,.json", hidden: "" });
+  file.addEventListener("change", async () => {
+    const f = file.files?.[0];
+    if (!f) return;
+    try {
+      const d = JSON.parse(await f.text());
+      if (!Array.isArray(d.places)) throw new Error("no places");
+      const valid: UiPoint[] = d.places.filter((p: Partial<UiPoint>) => typeof p?.name === "string" && Number.isFinite(p?.lat) && Number.isFinite(p?.lon));
+      for (const p of valid) places = places.filter((x) => x.name !== p.name).concat({ name: p.name, lat: p.lat, lon: p.lon });
+      savePlaces();
+      renderSettings();
+      alert(`${valid.length}件の場所を読み込みました。`);
+    } catch {
+      alert("読み込めませんでした。このアプリで書き出したファイルを選んでください。");
+    }
+  });
+  const imp = h("button", { type: "button", class: "text-btn" }, "読み込む");
+  imp.onclick = () => file.click();
+  return h("div", { class: "backup" },
+    h("div", { class: "backup-btns" }, exp, imp),
+    file,
+    h("p", { class: "fine" }, "登録した場所と設定は、この端末のブラウザの中（localStorage）にだけあります。閲覧履歴やキャッシュを消しても残りますが、「Cookie とサイトデータ」を消すと消えます。シークレットモードでは、閉じると消えます。機種変更や念のために、書き出しておけます。"),
+  );
+}
+
 function renderSettings() {
   const modal = $("#settings");
   const close = h("button", { type: "button", class: "icon-btn", "aria-label": "閉じる" }, icon("close"));
@@ -964,7 +1053,7 @@ function renderSettings() {
         };
         return h("li", {}, h("span", {}, p.name), del);
       }))
-    : h("p", { class: "fine" }, "まだありません。地図をタップして「この場所を登録」で足せます。");
+    : h("p", { class: "fine" }, "まだありません。地図を長押しして「この場所を登録」で足せます。");
   const reset = h("button", { type: "button", class: "text-btn" }, "設定を最初に戻す");
   reset.onclick = () => {
     settings = { ...DEFAULTS };
@@ -1011,6 +1100,7 @@ function renderSettings() {
         h("p", { class: "fine" }, "この端末のブラウザの中にだけ保存します。"),
         placeList,
         registerHere(),
+        backupButtons(),
       ),
       h("section", { class: "about" },
         h("p", {}, "目安モード: 時刻と運賃は、駅の間の距離から出したおおよその値です。本当の時刻と運賃は、「Googleマップ」のボタンで確かめてください。"),
@@ -1026,3 +1116,38 @@ document.querySelectorAll(".settings-btn").forEach((b) => b.addEventListener("cl
 $("#settings").addEventListener("click", (e) => {
   if (e.target === $("#settings")) $("#settings").hidden = true;
 });
+
+// Browser back: close the top-most open thing (settings, popup, sheet, search panel) instead of leaving the app.
+function closeTopUi(): boolean {
+  if (!$("#settings").hidden) {
+    $("#settings").hidden = true;
+    return true;
+  }
+  if (openPopup) {
+    openPopup.remove();
+    openPopup = null;
+    return true;
+  }
+  if (!suggestBox.hidden) {
+    suggestBox.hidden = true;
+    return true;
+  }
+  if (sheet.dataset.state !== "peek") {
+    setSheet("peek");
+    return true;
+  }
+  if (!$("#search-panel").hidden && (lastResult || chosen.from || chosen.to)) {
+    collapseSearch();
+    return true;
+  }
+  return false;
+}
+history.replaceState({ roa: "base" }, "");
+history.pushState({ roa: "guard" }, "");
+window.addEventListener("popstate", () => {
+  if (closeTopUi()) history.pushState({ roa: "guard" }, "");
+  else history.back();
+});
+
+// Ask the browser not to evict saved places when storage runs low (manual deletion still clears them).
+navigator.storage?.persist?.().catch(() => undefined);
