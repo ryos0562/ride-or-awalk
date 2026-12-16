@@ -23,6 +23,23 @@ OUT = ROOT / "data" / "network.json"
 # Stops with the same name closer than this are treated as one station.
 SAME_STATION_M = 600
 
+# Services that need an extra limited-express/reserved-seat ticket, plus amusement rides.
+# Matched against the first token of the relation name (split on space, brackets and colons).
+EXCLUDE_FIRST_TOKENS = {
+    "JRさざなみ", "JR成田エクスプレス", "S-Train", "TJライナー", "あさま", "あずさ", "えのしま", "かがやき",
+    "きぬがわ列車", "こだま", "こまち", "さがみ", "しおさい", "たにがわ", "ちちぶ", "つばさ", "とき",
+    "なすの列車", "のぞみ", "はくたか", "はこね", "はやて", "はやぶさ", "ひたち", "ふじさん", "やまびこ",
+    "スーパーはこね", "京成スカイライナー", "小江戸", "拝島ライナー", "日光列車", "東北新幹線", "踊り子",
+    "ロムニー鉄道", "エコーリフト",
+}
+EXCLUDE_SUBSTRINGS = ["新幹線", "シテイライナー"]
+
+
+def is_excluded(name):
+    first = re.split(r"[ (（:：]", name or "")[0]
+    return first in EXCLUDE_FIRST_TOKENS or any(s in (name or "") for s in EXCLUDE_SUBSTRINGS)
+
+
 # Operator name variants in OSM -> one canonical name.
 OPERATOR_ALIASES = [
     ("東日本旅客鉄道", "JR東日本"), ("JR東日本", "JR東日本"), ("JR East", "JR東日本"),
@@ -79,6 +96,8 @@ def main():
     # 1. ordered stop nodes per relation
     rel_stops = {}
     for r in rels:
+        if is_excluded(r["tags"].get("name")):
+            continue
         seq = [m["ref"] for m in r["members"]
                if m["type"] == "node" and m["role"].startswith("stop") and m["ref"] in nodes
                and nodes[m["ref"]].get("tags", {}).get("name")]
@@ -139,6 +158,17 @@ def main():
             "stops": st,
             "stopOps": ops,
         })
+
+    # Some lines are mapped in one direction only (e.g. 埼京線 大崎→大宮 exists, 大宮→大崎 does not).
+    # Add the reverse of any pattern whose reverse is missing.
+    seqs = {tuple(p["stops"]) for p in patterns}
+    for p in list(patterns):
+        rev = tuple(reversed(p["stops"]))
+        if rev in seqs:
+            continue
+        seqs.add(rev)
+        patterns.append({**p, "id": len(patterns), "name": p["name"] + " (逆向きを補完)",
+                         "stops": list(rev), "stopOps": list(reversed(p["stopOps"])), "reversed": True})
 
     used = {s for p in patterns for s in p["stops"]}
     OUT.parent.mkdir(parents=True, exist_ok=True)
