@@ -12,6 +12,8 @@
 
 - 駅と路線: `data/network.json` は OpenStreetMap のデータから作りました（`tools/build_network.py`）。© OpenStreetMap contributors。このファイルは [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/) で提供します
 - 地図: [OpenFreeMap](https://openfreemap.org/) © OpenMapTiles、Data from OpenStreetMap（表示は MapLibre GL JS）
+- シェアサイクル: 公共交通オープンデータセンターの GBFS（HELLO CYCLING〔OpenStreet〕: CC BY 4.0 / ODC-BY 1.0 / ODbL 1.0、ドコモ・バイクシェア: CC BY 4.0）。`data/bikeshare_hello.json` は HELLO CYCLING の駐輪場の一覧から1都3県の分を切り出したもの（`tools/build_bikeshare.py`）
+- 場所の検索: [Photon](https://photon.komoot.io/)（OpenStreetMap）、国土地理院の住所検索
 
 ## 開発
 

@@ -19,13 +19,15 @@
 <ul>
 <li>地図を表示するため、OpenFreeMap の地図サーバーに、表示している範囲の地図データを取りに行きます。</li>
 <li>「Googleマップ」のボタンを押すと、その区間の出発地と到着地の位置が Google に渡ります（Google のプライバシーポリシーに従います）。全行程のボタンでは出発地を渡さず、Google マップがあなたの現在地から案内します。</li>
-<li>シェアサイクルのボタンは、それぞれのアプリ（LUUP、HELLO CYCLING、ドコモ・バイクシェア）を開くだけで、場所は渡しません。</li>
+<li>出発地・目的地の欄に、駅名でも登録した場所でもない文字（建物名や住所）を入れると、候補を出すために、その文字を Photon（komoot が運営する、OpenStreetMap を使った場所の検索）と国土地理院の住所検索に送ります。</li>
+<li>「近くのポートと空き台数を見る」を押すと、公共交通オープンデータセンターからシェアサイクルの空き台数を取ってきます。このとき、あなたの場所は送りません（近いポートを選ぶ計算は端末の中で行います）。</li>
+<li>駐輪場の「アプリ」ボタンは、HELLO CYCLING の駐輪場のページか、ドコモ・バイクシェアのアプリの案内ページを開きます。</li>
 <li>このページは GitHub Pages で公開しています。GitHub はアクセスの記録を取る場合があります。</li>
 </ul>
 <h2>削除するには</h2>
 <p>アプリの「設定」で登録した場所を削除するか、ブラウザのサイトデータを削除してください。</p>
 <h2>データの出典</h2>
-<p>駅と路線: © OpenStreetMap contributors（ODbL）。地図: OpenFreeMap © OpenMapTiles、Data from OpenStreetMap。</p>
+<p>駅と路線: © OpenStreetMap contributors（ODbL）。地図: OpenFreeMap © OpenMapTiles、Data from OpenStreetMap。場所の検索: Photon（OpenStreetMap）、国土地理院。シェアサイクル: 公共交通オープンデータセンター（HELLO CYCLING〔OpenStreet〕、ドコモ・バイクシェア）。</p>
 <p><a href="./">アプリに戻る</a></p>
 </body>
 </html>

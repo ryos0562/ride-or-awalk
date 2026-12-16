@@ -64,6 +64,7 @@ function legsOf(n: Network, j: Journey, origin: UiPoint, dest: UiPoint): UiLeg[]
         from: l.from === null ? origin : stationPoint(n, l.from),
         to: l.to === null ? dest : stationPoint(n, l.to),
         fromOrigin: l.from === null,
+        toDest: l.to === null,
       };
     }
     const p = n.patterns[l.pattern];

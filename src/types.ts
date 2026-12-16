@@ -6,7 +6,7 @@ import type { RankOptions } from "./engine/rank.ts";
 export interface UiPoint { name: string; lat: number; lon: number }
 
 export type UiLeg =
-  | { kind: "walk"; min: number; m: number; from: UiPoint; to: UiPoint; fromOrigin: boolean }
+  | { kind: "walk"; min: number; m: number; from: UiPoint; to: UiPoint; fromOrigin: boolean; toDest: boolean }
   | { kind: "ride"; line: string; colour: string; from: UiPoint; to: UiPoint; stops: UiPoint[]; waitMin: number; rideMin: number };
 
 export interface UiOption {
