@@ -17,6 +17,7 @@ export interface SearchOptions {
   maxRides: number;
   slackMin: number; // used when no deadline: fastest + slack
   deadlineMin?: number; // minutes from departure
+  maxSlackMin?: number; // also cap at fastest + this, even with a deadline (arrive-by: a far deadline made the search 15-20x slower)
   transferMin: number; // in-station transfer (not counted as walking)
   bagLimit: number;
 }
@@ -277,6 +278,7 @@ export function search(net: Network, origin: Point, dest: Point, opts: Partial<S
   const fast = run(net, origin, dest, o, true, Infinity);
   if (fast.length === 0) return { fastestMin: Infinity, journeys: [] };
   const fastestMin = Math.min(...fast.map((j) => j.totalMin));
-  const tMax = o.deadlineMin ?? fastestMin + o.slackMin;
+  let tMax = o.deadlineMin ?? fastestMin + o.slackMin;
+  if (o.maxSlackMin !== undefined) tMax = Math.min(tMax, fastestMin + o.maxSlackMin);
   return { fastestMin, journeys: run(net, origin, dest, o, false, tMax) };
 }

@@ -87,6 +87,7 @@ button.primary:active { background: var(--accent-ink); }
 #results { flex: 1; overflow-y: auto; padding: 0 14px calc(16px + env(safe-area-inset-bottom)); overscroll-behavior: contain; }
 .hint { color: var(--muted); font-size: 0.9rem; margin: 4px 2px 12px; line-height: 1.6; }
 .fine { color: var(--muted); font-size: 0.78rem; margin: 10px 2px; line-height: 1.6; }
+.cond-note { flex-basis: 100%; margin: 0 4px; font-size: 0.74rem; color: var(--muted); line-height: 1.5; }
 .section-title { font-size: 0.8rem; font-weight: 700; color: var(--muted); letter-spacing: 0.04em; margin: 14px 2px 6px; }
 .notice { background: #e8f0fe; color: #174ea6; border-radius: 12px; padding: 10px 12px; font-size: 0.88rem; margin: 6px 0; line-height: 1.55; }
 .notice.warn { background: #fef7e0; color: #7a4f01; }

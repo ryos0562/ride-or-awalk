@@ -204,6 +204,7 @@ $("#app").append(
           h("select", { id: "when-h", "aria-label": "時" }), h("span", {}, ":"),
           h("select", { id: "when-m", "aria-label": "分" }),
         ),
+        h("p", { id: "arr-note", class: "cond-note", hidden: "" }, "到着時刻を指定すると、出発時刻を変えながら探すので、検索に少し時間がかかります。"),
         h("label", { id: "deadline-cond", class: "cond" }, h("span", {}, "期限"),
           h("select", { id: "deadline-mode" },
             h("option", { value: "none" }, "なし"),
@@ -610,6 +611,7 @@ const sel = (id: string) => $<HTMLSelectElement>(`#${id}`);
 const pad2 = (n: number) => String(n).padStart(2, "0");
 const WEEKDAY = "日月火水木金土";
 const ARRIVAL_WINDOW_MIN = 180; // arrive-by search: consider leaving up to 3 hours before
+const ARRIVAL_SLACK_MIN = 45; // ...but only routes up to this much slower than the fastest (keeps the search fast)
 
 function fillHourMinute(hId: string, mId: string) {
   sel(hId).replaceChildren(...Array.from({ length: 24 }, (_, i) => h("option", { value: String(i) }, String(i))));
@@ -651,6 +653,7 @@ function syncTimeUi() {
   const mode = timeMode.value;
   $("#when").hidden = mode === "now";
   $("#when-label").textContent = mode === "arr" ? "到着" : "出発";
+  $("#arr-note").hidden = mode !== "arr";
   // arriving by a time already is the deadline
   $("#deadline-cond").hidden = mode === "arr";
   $("#within").hidden = mode === "arr" || deadlineMode.value !== "within";
@@ -861,6 +864,7 @@ $("#go").addEventListener("click", () => {
       maxEgressMin: settings.maxEgressMin,
       maxTransferWalkMin: settings.maxTransferWalkMin,
       deadlineMin: dl,
+      maxSlackMin: plan.arriveBy ? ARRIVAL_SLACK_MIN : undefined,
     },
     rank: { strideM: strideM(), fareFilter: settings.fareFilter, sort: settings.sort, targetSteps: target },
   };
@@ -1078,7 +1082,7 @@ function render(r: UiResult) {
     out.push(h("div", { class: "notice warn" }, "終電・始発は考慮していません。深夜・早朝はGoogleマップで時刻を確認してください。"));
   }
   if (lastArriveBy && r.baseline) {
-    out.push(h("div", { class: "notice" }, `${mdhm(lastArriveBy)} に着くための、いちばん遅い出発時刻です（目安）。実際の電車の時刻によっては、乗り換えや到着の前に少し待つことがあります。時刻はGoogleマップで確かめてください。`));
+    out.push(h("div", { class: "notice" }, `${mdhm(lastArriveBy)} に着くための、いちばん遅い出発時刻です（目安）`));
   }
   if (r.target && r.baseline) {
     out.push(
@@ -1105,7 +1109,7 @@ function render(r: UiResult) {
   if (others.length) {
     out.push(h("details", { class: "others" }, h("summary", {}, `その他のルート（${others.length}）`), ...others.map((o) => optionCard(o, "other"))));
   }
-  out.push(h("p", { class: "fine" }, `時刻・運賃は目安です（計算 ${(r.ms / 1000).toFixed(1)}秒）`));
+  out.push(h("p", { class: "fine" }, `時刻と運賃は、駅の間の距離から出した目安です。運賃は実際と数十円ずれることがあり、差が小さいときは安い・高いの判定が逆になることもあります。正確な時刻と運賃はGoogleマップで確認してください。（計算 ${(r.ms / 1000).toFixed(1)}秒）`));
   const nav = resultNav();
   if (nav) out.unshift(nav);
   results.replaceChildren(...out);
@@ -1177,7 +1181,7 @@ function registerHere(): HTMLElement {
         savePlaces();
         renderSettings();
       },
-      () => alert("現在地を取得できませんでした。位置情報の許可を確かめてください。"),
+      () => alert("現在地を取得できませんでした。位置情報の許可を確認してください。"),
       { enableHighAccuracy: true, timeout: 10000 },
     );
   };
@@ -1285,7 +1289,7 @@ function renderSettings() {
         backupButtons(),
       ),
       h("section", { class: "about" },
-        h("p", {}, "時刻・運賃は駅間の距離から計算した目安です。正確な時刻はGoogleマップで確認してください。"),
+        h("p", {}, "時刻と運賃は、駅の間の距離から出した目安です。運賃は実際と数十円ずれることがあり、差が小さいときは安い・高いの判定が逆になることもあります。正確な時刻と運賃はGoogleマップで確認してください。"),
         h("p", {}, "地図: OpenFreeMap © OpenMapTiles ／ 駅と路線: © OpenStreetMap contributors（ODbL） ／ 場所の検索: Photon（OpenStreetMap）・国土地理院 ／ シェアサイクル: 公共交通オープンデータセンター（HELLO CYCLING・ドコモ・バイクシェア）"),
         h("p", {}, h("a", { href: "privacy.html" }, "プライバシーポリシー")),
         reset,
