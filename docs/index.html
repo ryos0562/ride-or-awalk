@@ -3,17 +3,38 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="theme-color" content="#0f766e" />
+    <meta name="theme-color" content="#8a1c37" />
     <meta name="description" content="歩く量を選べる乗換案内。電車と徒歩を組み合わせて、効率よく歩数を稼ぐルートを出します（1都3県）。" />
     <title>Ride or Awalk ― 遠まわり案内</title>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=M+PLUS+Rounded+1c:wght@500;700;800&display=swap" />
-    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%F0%9F%9A%B6%3C/text%3E%3C/svg%3E" />
-    <script type="module" crossorigin src="/ride-or-awalk/assets/index-BXbA7S9z.js"></script>
-    <link rel="stylesheet" crossorigin href="/ride-or-awalk/assets/index-4_GOPguW.css">
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Rye&text=WANTED&display=swap" />
+    <link rel="icon" href="/ride-or-awalk/icons/favicon-32.png" sizes="32x32" type="image/png" />
+    <link rel="icon" href="/ride-or-awalk/icons/icon-192.png" sizes="192x192" type="image/png" />
+    <link rel="apple-touch-icon" href="/ride-or-awalk/icons/apple-touch-icon.png" />
+    <link rel="manifest" href="/ride-or-awalk/manifest.webmanifest" />
+    <meta name="apple-mobile-web-app-title" content="Ride or Awalk" />
+    <script type="module" crossorigin src="/ride-or-awalk/assets/index-BzRT3_Be.js"></script>
+    <link rel="stylesheet" crossorigin href="/ride-or-awalk/assets/index-C3zHbxkC.css">
   </head>
   <body>
-    <div id="app"></div>
+    <div id="app"></div>
+    <!-- Shown until the route data is ready. main.ts also clones the poster for "検索中". -->
+    <div id="boot" class="boot">
+      <div class="poster" role="status" aria-label="読み込み中">
+        <svg viewBox="0 0 240 300" aria-hidden="true">
+          <rect x="6" y="6" width="228" height="288" rx="10" fill="#ead2a4" />
+          <rect x="18" y="18" width="204" height="264" fill="none" stroke="#5b3a1e" stroke-width="5" />
+          <text class="wanted" x="120" y="66" text-anchor="middle">WANTED</text>
+          <g class="ft ft0"><g transform="translate(65.2 220) rotate(30) scale(-0.78 0.78)"><path class="sole" d="M0 -38 C 13 -38, 17 -25, 16 -12 C 15 -2, 10 6, 9 14 C 9 21, 13 27, 11 34 C 9 41, -7 41, -9 34 C -11 27, -8 21, -7 14 C -6 7, -13 -2, -14 -12 C -15 -26, -11 -38, 0 -38 Z" /><path class="tread" d="M-8 -25 L9 -25 M-10 -14 L11 -14 M-5 27 L7 27" /></g></g>
+          <g class="ft ft1"><g transform="translate(124.8 196.7) rotate(30) scale(0.78 0.78)"><path class="sole" d="M0 -38 C 13 -38, 17 -25, 16 -12 C 15 -2, 10 6, 9 14 C 9 21, 13 27, 11 34 C 9 41, -7 41, -9 34 C -11 27, -8 21, -7 14 C -6 7, -13 -2, -14 -12 C -15 -26, -11 -38, 0 -38 Z" /><path class="tread" d="M-8 -25 L9 -25 M-10 -14 L11 -14 M-5 27 L7 27" /></g></g>
+          <g class="ft ft2"><g transform="translate(115.2 133.3) rotate(30) scale(-0.78 0.78)"><path class="sole" d="M0 -38 C 13 -38, 17 -25, 16 -12 C 15 -2, 10 6, 9 14 C 9 21, 13 27, 11 34 C 9 41, -7 41, -9 34 C -11 27, -8 21, -7 14 C -6 7, -13 -2, -14 -12 C -15 -26, -11 -38, 0 -38 Z" /><path class="tread" d="M-8 -25 L9 -25 M-10 -14 L11 -14 M-5 27 L7 27" /></g></g>
+          <g class="ft ft3"><g transform="translate(174.8 110) rotate(30) scale(0.78 0.78)"><path class="sole" d="M0 -38 C 13 -38, 17 -25, 16 -12 C 15 -2, 10 6, 9 14 C 9 21, 13 27, 11 34 C 9 41, -7 41, -9 34 C -11 27, -8 21, -7 14 C -6 7, -13 -2, -14 -12 C -15 -26, -11 -38, 0 -38 Z" /><path class="tread" d="M-8 -25 L9 -25 M-10 -14 L11 -14 M-5 27 L7 27" /></g></g>
+          <text class="lbl" x="148" y="276" text-anchor="end">読み込み中</text>
+          <text class="dt dt0" x="150" y="276">.</text><text class="dt dt1" x="159" y="276">.</text><text class="dt dt2" x="168" y="276">.</text>
+        </svg>
+      </div>
+    </div>
   </body>
 </html>

@@ -1,7 +1,8 @@
 :root {
-  --accent: #0b7a6f;
-  --accent-ink: #065f56;
-  --accent-soft: #d9f3ef;
+  /* wine red, from the app icon */
+  --accent: #a3213f;
+  --accent-ink: #7a1631;
+  --accent-soft: #f8e4ea;
   --ink: #1f2937;
   --ink-2: #4b5563;
   --muted: #6b7280;
@@ -97,7 +98,7 @@ button.primary:active { background: var(--accent-ink); }
 .tag.base { background: #eceff1; color: #455a64; }
 .tag.cheapest { background: #fef3c7; color: #8a5300; }
 .tag.mostSteps { background: #e3ecfd; color: #1a4fb4; }
-.tag.fastest { background: #fde7ef; color: #a1144e; }
+.tag.fastest { background: #d9f3ef; color: #065f56; }
 .row1 { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
 .times { font-size: 1.08rem; font-weight: 700; }
 .dur { font-size: 1.08rem; font-weight: 700; color: var(--ink-2); }
@@ -128,7 +129,7 @@ button.primary:active { background: var(--accent-ink); }
 .tl-bar { grid-column: 2; justify-self: center; width: 6px; border-radius: 3px; min-height: 44px; background: #9aa0a6; }
 .tl-leg.walk .tl-bar { width: 4px; background: repeating-linear-gradient(#9aa0a6 0 4px, transparent 4px 8px); }
 .tl-body { grid-column: 3; padding: 6px 0 8px; font-size: 0.88rem; color: var(--ink-2); display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
-.link-btn { display: inline-flex; align-items: center; gap: 4px; font-size: 0.8rem; font-weight: 600; color: var(--accent-ink); background: #fff; border: 1px solid #c7e4df; border-radius: 999px; padding: 5px 11px; text-decoration: none; white-space: nowrap; }
+.link-btn { display: inline-flex; align-items: center; gap: 4px; font-size: 0.8rem; font-weight: 600; color: var(--accent-ink); background: #fff; border: 1px solid #ecc8d1; border-radius: 999px; padding: 5px 11px; text-decoration: none; white-space: nowrap; }
 .link-btn:active { background: var(--accent-soft); }
 
 /* other ways */
@@ -203,3 +204,38 @@ button.link-btn:disabled { opacity: 0.5; }
 .step.ret .step-no { background: #1a73e8; }
 .handle { height: 32px; touch-action: none; }
 .backup-btns { display: flex; gap: 18px; margin-top: 6px; }
+
+/* ---------- loading poster (wanted poster, footprints stamped L R L R) ---------- */
+/* sits just above the bottom sheet, clear of the search panel */
+.boot { position: fixed; inset: 0; z-index: 30; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; padding-bottom: calc(var(--sheet-h) + 20px); pointer-events: none; }
+.boot .poster svg { width: 150px; height: 188px; filter: drop-shadow(0 6px 18px rgba(0, 0, 0, 0.28)); }
+#results .poster { display: flex; justify-content: center; padding: 6px 0 12px; }
+#results .poster svg { width: 150px; height: 188px; }
+/* appear only if loading takes more than a moment, so quick searches don't flash */
+.poster { opacity: 0; animation: poster-in 0.2s ease-out 0.25s forwards; }
+.poster text { font-family: "M PLUS Rounded 1c", system-ui, sans-serif; font-weight: 800; font-size: 20px; fill: #5b3a1e; }
+.poster .wanted { font-family: Rye, Georgia, serif; font-weight: 400; font-size: 34px; }
+.poster .sole { fill: #5b3a1e; }
+.poster .tread { stroke: #ead2a4; stroke-opacity: 0.85; stroke-width: 2; stroke-linecap: round; fill: none; }
+/* longhands on purpose: the CSS minifier turns a name-less `animation` shorthand into `animation: none` */
+.poster .ft, .poster .dt { opacity: 0; animation-duration: 1.2s; animation-delay: 0.25s; animation-iteration-count: infinite; }
+.poster .ft { transform-box: fill-box; transform-origin: center; animation-timing-function: ease-out; }
+.poster .dt { animation-timing-function: steps(1, end); }
+.poster .ft0 { animation-name: stamp0; }
+.poster .ft1 { animation-name: stamp1; }
+.poster .ft2 { animation-name: stamp2; }
+.poster .ft3 { animation-name: stamp3; }
+.poster .dt0 { animation-name: dot0; }
+.poster .dt1 { animation-name: dot1; }
+.poster .dt2 { animation-name: dot2; }
+@keyframes poster-in { to { opacity: 1; } }
+@keyframes stamp0 { 0% { opacity: 0; transform: scale(1.9); } 4% { opacity: 1; transform: scale(0.88); } 7% { transform: scale(1); } 82% { opacity: 1; transform: scale(1); } 94%, 100% { opacity: 0; transform: scale(1); } }
+@keyframes stamp1 { 0%, 16.7% { opacity: 0; transform: scale(1.9); } 20.7% { opacity: 1; transform: scale(0.88); } 23.7% { transform: scale(1); } 82% { opacity: 1; transform: scale(1); } 94%, 100% { opacity: 0; transform: scale(1); } }
+@keyframes stamp2 { 0%, 33.3% { opacity: 0; transform: scale(1.9); } 37.3% { opacity: 1; transform: scale(0.88); } 40.3% { transform: scale(1); } 82% { opacity: 1; transform: scale(1); } 94%, 100% { opacity: 0; transform: scale(1); } }
+@keyframes stamp3 { 0%, 50% { opacity: 0; transform: scale(1.9); } 54% { opacity: 1; transform: scale(0.88); } 57% { transform: scale(1); } 82% { opacity: 1; transform: scale(1); } 94%, 100% { opacity: 0; transform: scale(1); } }
+@keyframes dot0 { 0%, 17.6% { opacity: 0; } 17.7%, 93.9% { opacity: 1; } 94%, 100% { opacity: 0; } }
+@keyframes dot1 { 0%, 34.2% { opacity: 0; } 34.3%, 93.9% { opacity: 1; } 94%, 100% { opacity: 0; } }
+@keyframes dot2 { 0%, 50.9% { opacity: 0; } 51%, 93.9% { opacity: 1; } 94%, 100% { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .poster .ft, .poster .dt { animation: none; opacity: 1; }
+}

@@ -658,10 +658,20 @@ const worker = new Worker(new URL("./worker.ts", import.meta.url), { type: "modu
 let seq = 0;
 let lastResult: UiResult | null = null;
 const results = $("#results");
-results.append(h("p", { class: "hint" }, "読み込み中…"));
+// The wanted poster in index.html covers the first load; keep a copy to show while searching.
+const posterTpl = document.querySelector("#boot .poster")?.cloneNode(true) as HTMLElement | undefined;
+function searchingPoster(): HTMLElement {
+  if (!posterTpl) return h("p", { class: "hint" }, "検索中…");
+  const p = posterTpl.cloneNode(true) as HTMLElement;
+  p.setAttribute("aria-label", "検索中");
+  const label = p.querySelector(".lbl");
+  if (label) label.textContent = "検索中";
+  return p;
+}
 
 worker.onmessage = (e: MessageEvent<FromWorker>) => {
   const m = e.data;
+  if (m.type === "ready" || m.type === "error") document.getElementById("boot")?.remove();
   if (m.type === "ready") {
     stations = m.stations;
     for (const s of stations) stationByName.set(s.name, s);
@@ -696,9 +706,9 @@ $("#go").addEventListener("click", () => {
   drawEndpoint("to");
   lastResult = lastResult ?? null;
   collapseSearch();
+  results.replaceChildren(searchingPoster()); // before measuring, so the sheet opens tall enough for the poster
   sheet.dataset.state = "half";
   document.documentElement.style.setProperty("--sheet-h", sheetHeight("half"));
-  results.replaceChildren(h("p", { class: "hint" }, "検索中…"));
   const msg: ToWorker = {
     type: "search",
     id: ++seq,
