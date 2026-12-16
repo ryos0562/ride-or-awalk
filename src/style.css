@@ -185,3 +185,12 @@ button.link-btn:disabled { opacity: 0.5; }
 .text-btn.danger { color: #c5221f; }
 .about p { color: var(--muted); font-size: 0.8rem; line-height: 1.6; margin: 6px 0; }
 .about a { color: var(--accent-ink); }
+
+/* share cycle per operator */
+.op-block { margin-top: 10px; padding: 8px 10px; border: 1px solid #f1f3f4; border-radius: 12px; }
+.op-head { display: flex; align-items: center; gap: 8px; }
+.op-head strong { font-size: 0.9rem; }
+.op-total { margin-left: auto; font-weight: 800; font-size: 0.9rem; color: var(--ink); }
+.op-ride { display: flex; align-items: center; gap: 4px; font-size: 0.82rem; font-weight: 700; color: var(--ink-2); padding: 4px 0 4px 2px; }
+.op-ride .ic { width: 18px; height: 18px; }
+.sg-hint { display: block !important; font-size: 0.82rem; color: var(--muted); line-height: 1.5; cursor: default !important; }

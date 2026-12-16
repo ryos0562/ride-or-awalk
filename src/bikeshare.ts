@@ -77,15 +77,20 @@ function linkFor(p: Port): string {
   return "https://play.google.com/store/apps/details?id=jp.docomo_cycle.bikeshare";
 }
 
-/** Ports within radius that can rent a bike ("bikes") or take one back ("docks"), nearest first. */
+export type Operator = Port["operator"];
+
+/** Per operator: ports within radius that can rent a bike near `from` and take it back near `to`, nearest first.
+ *  A bike has to go back to the same operator's port, so the two lists are paired by operator. */
 export async function nearPorts(
   points: { from: { lat: number; lon: number }; to: { lat: number; lon: number } },
+  operators: Operator[],
   radiusM = 600,
-  limit = 3,
-): Promise<{ from: NearPort[]; to: NearPort[] }> {
+  limit = 2,
+): Promise<Record<Operator, { from: NearPort[]; to: NearPort[] }>> {
   const [ports, status] = await Promise.all([loadPorts(), loadStatus()]);
-  const pick = (pt: { lat: number; lon: number }, need: "bikes" | "docks") =>
+  const pick = (pt: { lat: number; lon: number }, op: Operator, need: "bikes" | "docks") =>
     ports
+      .filter((p) => p.operator === op)
       .map((p) => ({ p, m: distM(pt.lat, pt.lon, p.lat, p.lon) }))
       .filter((x) => x.m <= radiusM)
       .map(({ p, m }): NearPort | null => {
@@ -98,5 +103,7 @@ export async function nearPorts(
       .filter((x): x is NearPort => x !== null)
       .sort((a, b) => a.m - b.m)
       .slice(0, limit);
-  return { from: pick(points.from, "bikes"), to: pick(points.to, "docks") };
+  const out = {} as Record<Operator, { from: NearPort[]; to: NearPort[] }>;
+  for (const op of operators) out[op] = { from: pick(points.from, op, "bikes"), to: pick(points.to, op, "docks") };
+  return out;
 }

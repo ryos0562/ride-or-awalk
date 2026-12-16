@@ -9,7 +9,7 @@ import type { FromWorker, ToWorker, UiOption, UiPoint, UiResult } from "./types.
 import { localSuggestions, remoteSuggestions } from "./suggest.ts";
 import type { Suggestion } from "./suggest.ts";
 import { nearPorts } from "./bikeshare.ts";
-import type { NearPort } from "./bikeshare.ts";
+import type { NearPort, Operator } from "./bikeshare.ts";
 
 // MapLibre 6 ships its tile worker as a separate module; let Vite bundle it and tell MapLibre where it is.
 maplibregl.setWorkerUrl(maplibreWorkerUrl);
@@ -35,6 +35,8 @@ interface Settings {
   showTransfers: boolean;
   showEfficiency: boolean;
   sort: "efficiency" | "steps" | "fare";
+  showLines: boolean;
+  shareOps: Record<Operator, boolean>;
 }
 
 const DEFAULTS: Settings = {
@@ -48,6 +50,8 @@ const DEFAULTS: Settings = {
   showTransfers: false,
   showEfficiency: true,
   sort: "efficiency",
+  showLines: true,
+  shareOps: { hello: true, docomo: true },
 };
 
 const KEY_SETTINGS = "roa.settings.v2";
@@ -55,7 +59,8 @@ const KEY_PLACES = "roa.places";
 
 function loadSettings(): Settings {
   try {
-    return { ...DEFAULTS, ...JSON.parse(localStorage.getItem(KEY_SETTINGS) ?? "{}") };
+    const saved = JSON.parse(localStorage.getItem(KEY_SETTINGS) ?? "{}");
+    return { ...DEFAULTS, ...saved, shareOps: { ...DEFAULTS.shareOps, ...(saved.shareOps ?? {}) } };
   } catch {
     return { ...DEFAULTS };
   }
@@ -140,6 +145,13 @@ function gmaps(a: Place | null, b: Place, mode: "walking" | "transit" | "bicycli
   return `https://www.google.com/maps/dir/?api=1${origin}&destination=${gmEnd(b)}&travelmode=${mode}`;
 }
 const st = (p: UiPoint): Place => ({ ...p, isStation: true });
+/** Transit link that carries a departure time. The official Maps URLs have no time parameter, so this uses
+ *  the web URL form (data=...!8j<local time as epoch seconds>...!3e3). Not documented; may be ignored by the app. */
+function gmapsTransitAt(a: Place, b: Place, when: Date): string {
+  const ts = Math.floor(Date.UTC(when.getFullYear(), when.getMonth(), when.getDate(), when.getHours(), when.getMinutes()) / 1000);
+  const part = (p: Place) => encodeURIComponent(p.isStation ? stationQuery(p.name) : `${p.lat},${p.lon}`);
+  return `https://www.google.com/maps/dir/${part(a)}/${part(b)}/data=!4m6!4m5!2m3!6e0!7e2!8j${ts}!3e3`;
+}
 
 const PICK_LABEL: Record<string, string> = { efficient: "コスパが一番", cheapest: "安さが一番", mostSteps: "歩数が一番", fastest: "早さが一番" };
 
@@ -224,7 +236,7 @@ $("#handle").addEventListener("click", () => {
 
 const map = new maplibregl.Map({
   container: "map",
-  style: "https://tiles.openfreemap.org/styles/liberty",
+  style: "https://tiles.openfreemap.org/styles/positron",
   center: [139.767, 35.681],
   zoom: 12,
   attributionControl: false,
@@ -239,6 +251,17 @@ map.addControl(
 
 let mapReady = false;
 let pendingRoute: UiOption | null = null;
+type Lines = Array<{ colour: string; coords: Array<[number, number]> }>;
+let pendingLines: Lines | null = null;
+
+function setTransitLines(lines: Lines) {
+  if (!mapReady) {
+    pendingLines = lines;
+    return;
+  }
+  const features = lines.map((l): GeoJSON.Feature => ({ type: "Feature", properties: { color: l.colour }, geometry: { type: "LineString", coordinates: l.coords } }));
+  (map.getSource("transit") as maplibregl.GeoJSONSource | undefined)?.setData({ type: "FeatureCollection", features });
+}
 const EMPTY: GeoJSON.FeatureCollection = { type: "FeatureCollection", features: [] };
 const source = (id: string) => map.getSource(id) as maplibregl.GeoJSONSource | undefined;
 
@@ -251,6 +274,8 @@ map.on("load", () => {
       map.setLayoutProperty(layer.id, "text-field", ["coalesce", ["get", "name:ja"], ["get", "name:nonlatin"], ["get", "name"]]);
     }
   }
+  map.addSource("transit", { type: "geojson", data: EMPTY });
+  map.addLayer({ id: "transit-lines", type: "line", source: "transit", layout: { "line-cap": "round", "line-join": "round", visibility: settings.showLines ? "visible" : "none" }, paint: { "line-color": ["get", "color"], "line-width": ["interpolate", ["linear"], ["zoom"], 9, 0.8, 12, 2, 15, 4], "line-opacity": 0.6 } });
   map.addSource("route", { type: "geojson", data: EMPTY });
   map.addSource("stops", { type: "geojson", data: EMPTY });
   map.addSource("ports", { type: "geojson", data: EMPTY });
@@ -266,6 +291,7 @@ map.on("load", () => {
   map.addLayer({ id: "ports", type: "circle", source: "ports", paint: { "circle-radius": 7, "circle-color": ["get", "color"], "circle-stroke-color": "#ffffff", "circle-stroke-width": 2 } });
   document.querySelector(".maplibregl-ctrl-attrib")?.classList.remove("maplibregl-compact-show");
   mapReady = true;
+  if (pendingLines) setTransitLines(pendingLines);
   if (pendingRoute) drawRoute(pendingRoute);
 });
 
@@ -298,6 +324,7 @@ function drawRoute(o: UiOption) {
   }
   source("route")?.setData({ type: "FeatureCollection", features });
   source("stops")?.setData({ type: "FeatureCollection", features: stopFeatures });
+  map.setPaintProperty("transit-lines", "line-opacity", 0.22); // let the chosen route stand out
   if (!bounds.isEmpty()) map.fitBounds(bounds, { padding: fitPadding(), maxZoom: 15, duration: 600 });
 }
 
@@ -306,6 +333,7 @@ function clearRoute() {
   source("route")?.setData(EMPTY);
   source("stops")?.setData(EMPTY);
   source("ports")?.setData(EMPTY);
+  map.setPaintProperty("transit-lines", "line-opacity", 0.6);
 }
 
 // ---------- origin / destination with suggestions ----------
@@ -405,6 +433,10 @@ function updateSuggest(which: "from" | "to") {
     if (suggestFor !== which || inputs[which].value !== q) return;
     suggestItems = suggestItems.concat(extra);
     renderSuggest();
+    if (suggestItems.length === 0) {
+      suggestBox.replaceChildren(h("li", { class: "sg-hint" }, "見つかりませんでした。建物名は載っていないことがあります。住所で入れるか、地図をタップして選んでください。よく行く場所は登録しておくと便利です。"));
+      suggestBox.hidden = false;
+    }
   }, 400);
 }
 
@@ -541,6 +573,7 @@ worker.onmessage = (e: MessageEvent<FromWorker>) => {
   if (m.type === "ready") {
     stations = m.stations;
     for (const s of stations) stationByName.set(s.name, s);
+    setTransitLines(m.lines);
     results.replaceChildren(
       h("p", { class: "hint" }, "出発地と目的地を入れて「検索」。駅名のほか、建物名や住所でも探せます。地図をタップすると、その場所を出発・到着にしたり、自宅などとして登録したりできます。"),
     );
@@ -616,6 +649,7 @@ function timeline(o: UiOption, dep: Date): HTMLElement {
   const stationRow = (time: number, name: string, end = false) =>
     h("li", { class: `tl-stop ${end ? "end" : ""}` }, h("span", { class: "tl-time" }, hhmm(at(dep, time))), h("span", { class: "tl-dot" }), h("span", { class: "tl-name" }, name));
   const legs = o.legs.filter((l) => l.kind === "ride" || l.min >= 0.5);
+  let blockStart = 0;
   legs.forEach((l, i) => {
     if (l.kind === "walk") {
       list.append(stationRow(t, l.from.name));
@@ -628,6 +662,7 @@ function timeline(o: UiOption, dep: Date): HTMLElement {
       t += l.min;
     } else {
       const board = t + l.waitMin;
+      if (i === 0 || legs[i - 1].kind !== "ride") blockStart = board;
       list.append(stationRow(board, l.from.name));
       const bar = h("span", { class: "tl-bar" });
       bar.style.background = l.colour;
@@ -639,7 +674,7 @@ function timeline(o: UiOption, dep: Date): HTMLElement {
         let first = i;
         while (first > 0 && legs[first - 1].kind === "ride") first--;
         const start = legs[first];
-        if (start.kind === "ride") body.append(linkButton("Googleマップ（電車）", gmaps(st(start.from), st(l.to), "transit")));
+        if (start.kind === "ride") body.append(linkButton(`Googleマップ（電車・${hhmm(at(dep, blockStart))}発）`, gmapsTransitAt(st(start.from), st(l.to), at(dep, blockStart))));
       }
       list.append(h("li", { class: "tl-leg ride" }, bar, body));
       t = board + l.rideMin;
@@ -697,54 +732,58 @@ function optionCard(o: UiOption, kind: "pick" | "base" | "other"): HTMLElement {
   return card;
 }
 
-const OPERATOR: Record<NearPort["operator"], { label: string; color: string }> = {
-  hello: { label: "HELLO CYCLING", color: "#f5b400" },
-  docomo: { label: "ドコモ（NOLL）", color: "#e60033" },
+const OPERATOR: Record<Operator, { label: string; color: string; fare: string }> = {
+  hello: { label: "HELLO CYCLING", color: "#f5b400", fare: "料金の目安: 東京で最初の30分160円から（地域で違う）" },
+  docomo: { label: "ドコモ・バイクシェア（NOLL）", color: "#e60033", fare: "料金は改定中なので、アプリで確かめてください" },
 };
 
-function portList(title: string, ports: NearPort[], need: "bikes" | "docks"): HTMLElement {
-  const box = h("div", { class: "port-group" }, h("div", { class: "port-title" }, title));
-  if (ports.length === 0) {
-    box.append(h("p", { class: "fine" }, need === "bikes" ? "近く（約600m以内）に借りられるポートがありません。" : "近く（約600m以内）に返せるポートがありません。"));
+function portRow(p: NearPort, need: "bikes" | "docks"): HTMLElement {
+  return h("div", { class: "port" },
+    h("div", { class: "port-text" }, h("strong", {}, p.name), h("span", {}, `${need === "bikes" ? "借りる" : "返す"}・徒歩${fmtDur((p.m * 1.3) / walkMpm())}`)),
+    h("span", { class: "port-count" }, need === "bikes" ? `${p.bikes}台` : `空き${p.docks}`),
+    linkButton("アプリ", p.link),
+  );
+}
+
+function operatorBlock(op: Operator, near: { from: NearPort[]; to: NearPort[] }): HTMLElement {
+  const info = OPERATOR[op];
+  const dot = h("span", { class: "op-dot" });
+  dot.style.background = info.color;
+  const head = h("div", { class: "op-head" }, dot, h("strong", {}, info.label));
+  const box = h("div", { class: "op-block" }, head);
+  if (near.from.length === 0 || near.to.length === 0) {
+    const why = near.from.length === 0 ? "出発地の近く（約600m以内）に借りられるポートがありません" : "目的地の近く（約600m以内）に返せるポートがありません";
+    box.append(h("p", { class: "fine" }, `この区間では使えません。${why}。`));
     return box;
   }
-  for (const p of ports) {
-    const op = OPERATOR[p.operator];
-    const dot = h("span", { class: "op-dot" });
-    dot.style.background = op.color;
-    box.append(
-      h("div", { class: "port" },
-        dot,
-        h("div", { class: "port-text" }, h("strong", {}, p.name), h("span", {}, `${op.label}・徒歩${fmtDur((p.m * 1.3) / walkMpm())}`)),
-        h("span", { class: "port-count" }, need === "bikes" ? `${p.bikes}台` : `空き${p.docks}`),
-        linkButton("アプリ", p.link),
-      ),
-    );
-  }
+  const a = near.from[0];
+  const z = near.to[0];
+  const rideMin = (Math.hypot((a.lat - z.lat) * 111000, (a.lon - z.lon) * 91000) * 1.3) / 250;
+  const walkMin = ((a.m + z.m) * 1.3) / walkMpm();
+  head.append(h("span", { class: "op-total" }, `約${fmtDur(rideMin + walkMin)}`));
+  box.append(
+    ...near.from.map((p) => portRow(p, "bikes")),
+    h("div", { class: "op-ride" }, icon("bike"), ` 自転車で約${fmtDur(rideMin)}`),
+    ...near.to.map((p) => portRow(p, "docks")),
+    h("p", { class: "fine" }, info.fare),
+  );
   return box;
 }
 
 function otherWays(r: UiResult): HTMLElement {
   const b = chosen.to!;
   const box = h("section", { class: "card ways" }, h("h3", {}, "電車を使わない行き方"));
+  const ops = (Object.keys(settings.shareOps) as Operator[]).filter((k) => settings.shareOps[k]);
   const shareArea = h("div", { class: "share-body" });
   const shareBtn = h("button", { type: "button", class: "link-btn" }, "近くのポートと空き台数を見る");
   shareBtn.addEventListener("click", async () => {
     shareBtn.disabled = true;
     shareArea.replaceChildren(h("p", { class: "fine" }, "読み込んでいます…"));
     try {
-      const near = await nearPorts({ from: chosen.from!, to: chosen.to! });
-      const out: HTMLElement[] = [portList("出発地の近くで借りる", near.from, "bikes"), portList("目的地の近くで返す", near.to, "docks")];
-      if (near.from[0] && near.to[0]) {
-        const a = near.from[0];
-        const z = near.to[0];
-        const rideMin = (Math.hypot((a.lat - z.lat) * 111000, (a.lon - z.lon) * 91000) * 1.3) / 250;
-        out.unshift(h("p", { class: "port-ride" }, icon("bike"), ` ポートからポートまで 自転車で約${fmtDur(rideMin)}`));
-      }
-      out.push(h("p", { class: "fine" }, "料金の目安: HELLO CYCLING は東京で最初の30分160円から（地域で違う）。ドコモ（NOLL）は料金の改定があるので、アプリで確かめてください。台数は数分おきに変わります。"));
-      shareArea.replaceChildren(...out);
+      const near = await nearPorts({ from: chosen.from!, to: chosen.to! }, ops);
+      shareArea.replaceChildren(...ops.map((op) => operatorBlock(op, near[op])), h("p", { class: "fine" }, "借りた会社のポートにしか返せません。台数は数分おきに変わります。"));
       if (mapReady) {
-        const feats = [...near.from, ...near.to].map((p): GeoJSON.Feature => ({ type: "Feature", properties: { color: OPERATOR[p.operator].color }, geometry: { type: "Point", coordinates: [p.lon, p.lat] } }));
+        const feats = ops.flatMap((op) => [...near[op].from, ...near[op].to]).map((p): GeoJSON.Feature => ({ type: "Feature", properties: { color: OPERATOR[p.operator].color }, geometry: { type: "Point", coordinates: [p.lon, p.lat] } }));
         source("ports")?.setData({ type: "FeatureCollection", features: feats });
       }
     } catch {
@@ -764,8 +803,8 @@ function otherWays(r: UiResult): HTMLElement {
       linkButton("Googleマップ", gmaps(null, b, "bicycling")),
     ),
     h("div", { class: "share" },
-      h("div", { class: "share-head" }, h("strong", {}, "シェアサイクル"), h("span", {}, "HELLO CYCLING・ドコモ（NOLL）")),
-      shareBtn,
+      h("div", { class: "share-head" }, h("strong", {}, "シェアサイクル"), h("span", {}, ops.length ? ops.map((o) => OPERATOR[o].label).join("・") : "設定で選んでください")),
+      ops.length ? shareBtn : null,
       shareArea,
     ),
     h("p", { class: "fine" }, "Googleマップは現在地から案内します。"),
@@ -850,6 +889,42 @@ function toggle(label: string, key: keyof Settings, hint?: string): HTMLElement 
   return h("label", { class: "field toggle" }, h("span", { class: "field-label" }, label, hint ? h("small", {}, hint) : null), input);
 }
 
+function lineToggle(): HTMLElement {
+  const el = toggle("路線を色で表示", "showLines");
+  el.querySelector("input")!.addEventListener("change", () => {
+    if (mapReady) map.setLayoutProperty("transit-lines", "visibility", settings.showLines ? "visible" : "none");
+  });
+  return el;
+}
+function shareToggle(label: string, op: Operator): HTMLElement {
+  const input = h("input", { type: "checkbox", class: "switch" });
+  input.checked = settings.shareOps[op];
+  input.addEventListener("change", () => {
+    settings.shareOps = { ...settings.shareOps, [op]: input.checked };
+    saveSettings();
+    if (lastResult) render(lastResult);
+  });
+  return h("label", { class: "field toggle" }, h("span", { class: "field-label" }, label), input);
+}
+function registerHere(): HTMLElement {
+  const btn = h("button", { type: "button", class: "text-btn" }, "＋ 今いる場所を登録");
+  btn.onclick = () => {
+    if (!navigator.geolocation) return alert("この端末では現在地を使えません。");
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        const name = prompt("登録する名前（例: 自宅、職場）")?.trim();
+        if (!name) return;
+        places = places.filter((p) => p.name !== name).concat({ name, lat: pos.coords.latitude, lon: pos.coords.longitude });
+        savePlaces();
+        renderSettings();
+      },
+      () => alert("現在地を取得できませんでした。位置情報の許可を確かめてください。"),
+      { enableHighAccuracy: true, timeout: 10000 },
+    );
+  };
+  return btn;
+}
+
 function renderSettings() {
   const modal = $("#settings");
   const close = h("button", { type: "button", class: "icon-btn", "aria-label": "閉じる" }, icon("close"));
@@ -890,6 +965,16 @@ function renderSettings() {
         toggle("乗り換えの回数", "showTransfers"),
         toggle("コスパ", "showEfficiency", "普通のルートより1分遅れるごとに、何歩増えるか"),
       ),
+      h("section", {},
+        h("h3", {}, "地図"),
+        lineToggle(),
+      ),
+      h("section", {},
+        h("h3", {}, "シェアサイクル"),
+        shareToggle("HELLO CYCLING", "hello"),
+        shareToggle("ドコモ・バイクシェア（NOLL）", "docomo"),
+        h("p", { class: "fine" }, "LUUP は扱いません。東京では50円＋1分25円で、たいてい電車より高くつくので、このアプリの目的（安く、歩いて移動する）に合わないためです。"),
+      ),
       h("details", { class: "advanced" },
         h("summary", {}, "歩く上限（くわしい設定）"),
         field("駅まで歩く上限（分）", numberInput("maxAccessMin", 5, 90)),
@@ -900,6 +985,7 @@ function renderSettings() {
         h("h3", {}, "登録した場所"),
         h("p", { class: "fine" }, "この端末のブラウザの中にだけ保存します。"),
         placeList,
+        registerHere(),
       ),
       h("section", { class: "about" },
         h("p", {}, "目安モード: 時刻と運賃は、駅の間の距離から出したおおよその値です。本当の時刻と運賃は、「Googleマップ」のボタンで確かめてください。"),

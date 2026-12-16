@@ -42,7 +42,26 @@ const ready = fetch(networkUrl)
       seen.add(s.name);
       stations.push({ name: s.name, lat: s.lat, lon: s.lon });
     }
-    post({ type: "ready", stations });
+    // Line map overlay: station-to-station segments of all-stops services only (express hops would draw long
+    // straight lines across the map). Each station pair is drawn once, in the colour of the first line seen.
+    const n = net;
+    const seenSeg = new Set<string>();
+    const lines: Array<{ colour: string; coords: Array<[number, number]> }> = [];
+    for (const p of n.patterns) {
+      const colour = lineColour(p.name, p.colour);
+      for (let i = 0; i < p.stops.length - 1; i++) {
+        const a = p.stops[i];
+        const b = p.stops[i + 1];
+        const key = a < b ? `${a}-${b}` : `${b}-${a}`;
+        if (seenSeg.has(key)) continue;
+        const sa = n.stations[a];
+        const sb = n.stations[b];
+        if (distM(sa.lat, sa.lon, sb.lat, sb.lon) > 2500) continue;
+        seenSeg.add(key);
+        lines.push({ colour, coords: [[sa.lon, sa.lat], [sb.lon, sb.lat]] });
+      }
+    }
+    post({ type: "ready", stations, lines });
   });
 
 function stationPoint(n: Network, id: number): UiPoint {
